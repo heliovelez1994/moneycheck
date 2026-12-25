@@ -15,7 +15,7 @@ const CATS = {
 };
 const CAT_ICONS = {
   "Salário":"💼","Cartão de Crédito":"💳","13º Salário":"🎁","PLR":"🏆","Férias":"🌴","Abono":"📋",
-  "Nilce":"👤","Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱","Amortização":"🏠","Viagem":"✈️","Outros":"📦",
+  "Nilce":"👩‍🦰","Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱","Amortização":"🏠","Viagem":"✈️","Nubank":"🟪",
   
 };
 
