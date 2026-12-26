@@ -27,6 +27,28 @@ const fmt  = v => new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"
 const fmtK = v => { const a=Math.abs(v); return (v<0?"-":"")+(a>=1000?`${(a/1000).toFixed(1)}k`:a.toFixed(0)); };
 const catIcon = desc => CAT_ICONS[desc] || "📌";
 
+// ─── Cartão: agrupamento por categoria ────────────────────────────────────────
+// Normaliza o nome da categoria para comparação ("Amazon", " amazon " → "amazon")
+const normCat = s => (s||"Sem categoria").trim().toLowerCase();
+
+// Junta gastos do cartão com a mesma categoria numa linha só, somando os valores.
+// Mantém o nome da 1ª ocorrência, guarda a data do último lançamento e conta
+// quantos lançamentos foram somados (campo "count").
+// Também serve para "limpar" duplicatas que já existiam antes desta versão.
+function mergeCharges(list) {
+  const map = new Map();
+  (list||[]).forEach(c => {
+    const k = normCat(c.category);
+    if (map.has(k)) {
+      const g = map.get(k);
+      map.set(k, { ...g, value: g.value + c.value, count: (g.count||1) + (c.count||1), date: c.date });
+    } else {
+      map.set(k, { ...c, category: (c.category||"Sem categoria").trim(), count: c.count||1 });
+    }
+  });
+  return [...map.values()];
+}
+
 function calcMonth(month) {
   const tPR = month.receitas.reduce((s,r)=>s+(r.planned||0),0);
   const tPE = month.despesas.reduce((s,r)=>s+(r.planned||0),0);
@@ -408,24 +430,23 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
 }
 
 // ─── Credit Card Widget ───────────────────────────────────────────────────────
-function CreditCardWidget({ monthData, onUpdateMonth, monthIdx, allYearData, onUpdateYear }) {
+// nextMonthData: dados do mês em que a fatura cai (em dezembro, é janeiro do ano seguinte)
+// nextLabel:     rótulo desse mês, ex. "Jan/27"
+// onSyncCC:      grava o mês atual e o mês da fatura de uma vez (mesmo se forem anos diferentes)
+function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC }) {
   const [newCharge,setNewCharge] = useState("");
   const [newCat,setNewCat]       = useState("");
   const [editPlan,setEditPlan]   = useState(false);
   const [planInput,setPlanInput] = useState("");
   const [collapsed,setCollapsed] = useState(true);
 
-  const charges    = monthData.ccCharges||[];
+  // Gastos já agrupados por categoria (uma linha por tag)
+  const charges    = mergeCharges(monthData.ccCharges);
   const totalCharges = charges.reduce((s,c)=>s+c.value,0);
 
-  // planned do mês SEGUINTE (onde a fatura vai cair)
-  const nextMonthData  = monthIdx < 11 ? (allYearData?.months[monthIdx+1]||emptyMonth()) : null;
+  // planned do mês SEGUINTE (onde a fatura vai cair) — pode ser jan do ano seguinte
   const nextCCEntry    = nextMonthData?.despesas?.find(e=>e.desc==="Cartão de Crédito");
   const plannedNext    = nextCCEntry?.planned||0;
-
-  // planned do mês ATUAL (para exibir na linha de despesas abaixo)
-  const cartaoEntry  = monthData.despesas.find(e=>e.desc==="Cartão de Crédito");
-  const plannedCur   = cartaoEntry?.planned||0;
 
   // Para barra de progresso e "RESTA", usa o planejado do mês seguinte
   const planned    = plannedNext;
@@ -450,35 +471,30 @@ function CreditCardWidget({ monthData, onUpdateMonth, monthIdx, allYearData, onU
     if(idx>=0) newDesp[idx]=curEntry; else newDesp.push(curEntry);
     const updatedCurrentMonth = {...monthData, ccCharges:newCharges, despesas:newDesp};
 
-    // 2. Lança o total como actual E (se fornecido) o newPlannedNext como planned no mês SEGUINTE
-    if(monthIdx < 11 && allYearData && onUpdateYear) {
-      const nextMonthIdx = monthIdx + 1;
-      const updatedYear = { months: {...allYearData.months} };
-      updatedYear.months[monthIdx] = updatedCurrentMonth;
+    // 2. Lança o total como actual E (se fornecido) o newPlannedNext como planned no mês SEGUINTE.
+    //    Em dezembro, o "mês seguinte" é janeiro do ano seguinte (resolvido no App).
+    const nextMonth = {...emptyMonth(), ...(nextMonthData||{})};
+    let nextDesp = [...nextMonth.despesas];
+    const nextIdx = nextDesp.findIndex(e=>e.desc==="Cartão de Crédito");
+    const nextEntry = {
+      id: nextIdx>=0?nextDesp[nextIdx].id:uid(),
+      desc:"Cartão de Crédito",
+      planned: newPlannedNext!=null ? newPlannedNext : (nextIdx>=0?nextDesp[nextIdx].planned:0),
+      actual: total>0?total:null,
+      recurrent:false,
+    };
+    if(nextIdx>=0) nextDesp[nextIdx]=nextEntry; else nextDesp.push(nextEntry);
 
-      const nextMonth = {...(updatedYear.months[nextMonthIdx]||emptyMonth())};
-      let nextDesp = [...nextMonth.despesas];
-      const nextIdx = nextDesp.findIndex(e=>e.desc==="Cartão de Crédito");
-      const nextEntry = {
-        id: nextIdx>=0?nextDesp[nextIdx].id:uid(),
-        desc:"Cartão de Crédito",
-        planned: newPlannedNext!=null ? newPlannedNext : (nextIdx>=0?nextDesp[nextIdx].planned:0),
-        actual: total>0?total:null,
-        recurrent:false,
-      };
-      if(nextIdx>=0) nextDesp[nextIdx]=nextEntry; else nextDesp.push(nextEntry);
-      updatedYear.months[nextMonthIdx] = {...nextMonth, despesas:nextDesp};
-      onUpdateYear(updatedYear);
-    } else {
-      onUpdateMonth(updatedCurrentMonth);
-    }
+    // Grava os dois meses numa única atualização
+    onSyncCC(updatedCurrentMonth, {...nextMonth, despesas:nextDesp});
   };
 
   const addCharge = () => {
     const v=parseFloat(newCharge);
     if(!v||v<=0) return;
     const cat = newCat.trim()||"Sem categoria";
-    const newCharges=[...charges,{id:uid(),value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat}];
+    // Adiciona o novo gasto e reagrupa: se a tag já existe no mês, soma na mesma linha
+    const newCharges=mergeCharges([...charges,{id:uid(),value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat}]);
     syncDespesas(newCharges,null);
     setNewCharge(""); setNewCat("");
   };
@@ -519,7 +535,9 @@ function CreditCardWidget({ monthData, onUpdateMonth, monthIdx, allYearData, onU
         <div style={{display:"flex",gap:14,alignItems:"center",flexWrap:"wrap"}}>
           {/* Planned value — mostra o previsto do MÊS SEGUINTE (quando a fatura cai) */}
           <div>
-            <div style={{fontSize:11,color:C.textDim,fontWeight:600,marginBottom:2}}>PREVISTO NO MÊS SEGUINTE</div>
+            <div style={{fontSize:11,color:C.textDim,fontWeight:600,marginBottom:2}}>
+              PREVISTO NO MÊS SEGUINTE {nextLabel && <span style={{color:C.textFaint}}>· {nextLabel.toUpperCase()}</span>}
+            </div>
             {editPlan?(
               <div style={{display:"flex",gap:6,alignItems:"center"}}>
                 <input type="number" value={planInput} onChange={e=>setPlanInput(e.target.value)}
@@ -614,23 +632,32 @@ function CreditCardWidget({ monthData, onUpdateMonth, monthIdx, allYearData, onU
         {/* Charges list */}
         {charges.length>0&&(
           <div style={{background:"#050a12",borderRadius:10,overflow:"hidden",border:`1px solid ${C.border}`}}>
+            {/* Cabeçalho: a data saiu da coluna própria e foi para baixo da tag,
+                liberando largura para o nome da categoria no celular */}
             <div style={{padding:"8px 14px",borderBottom:`1px solid ${C.border}`,
-              display:"grid",gridTemplateColumns:"110px 1fr 1fr 40px",
-              fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6,gap:8}}>
-              <span>DATA</span><span>CATEGORIA</span><span style={{textAlign:"right"}}>VALOR</span><span/>
+              display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 32px",
+              fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6,gap:10}}>
+              <span>CATEGORIA</span><span style={{textAlign:"right"}}>VALOR</span><span/>
             </div>
-            {charges.map((c,i)=>(
+            {/* Linhas ordenadas do maior para o menor valor */}
+            {[...charges].sort((a,b)=>b.value-a.value).map((c,i,arr)=>(
               <div key={c.id} className="row-hover"
-                style={{display:"grid",gridTemplateColumns:"110px 1fr 1fr 40px",alignItems:"center",gap:8,
-                padding:"10px 14px",borderBottom:i<charges.length-1?`1px solid ${C.border}18`:"none"}}>
-                <span style={{fontSize:12,color:C.textDim,fontWeight:600}}>{c.date}</span>
-                <span style={{fontSize:13,color:C.textMid,fontWeight:600,
-                  background:`${C.blue}12`,border:`1px solid ${C.blue}22`,
-                  borderRadius:6,padding:"2px 8px",display:"inline-block",maxWidth:"100%",
-                  overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                  🏷️ {c.category||"Sem categoria"}
-                </span>
-                <div style={{textAlign:"right",fontSize:15,fontWeight:800,color:C.red}}>{fmt(c.value)}</div>
+                style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 32px",alignItems:"center",gap:10,
+                padding:"10px 14px",borderBottom:i<arr.length-1?`1px solid ${C.border}18`:"none"}}>
+                <div style={{minWidth:0}}>
+                  {/* Tag sem corte: quebra linha se o nome for longo */}
+                  <span style={{fontSize:13,color:C.textMid,fontWeight:700,
+                    background:`${C.blue}12`,border:`1px solid ${C.blue}22`,
+                    borderRadius:6,padding:"3px 8px",display:"inline-block",maxWidth:"100%",
+                    whiteSpace:"normal",wordBreak:"break-word",lineHeight:1.35}}>
+                    🏷️ {c.category||"Sem categoria"}
+                  </span>
+                  {/* Data do último lançamento e quantos foram somados nessa tag */}
+                  <div style={{fontSize:11,color:C.textFaint,marginTop:4}}>
+                    {c.count>1 ? `${c.count} lançamentos · últ. ${c.date}` : c.date}
+                  </div>
+                </div>
+                <div style={{textAlign:"right",fontSize:15,fontWeight:800,color:C.red,whiteSpace:"nowrap"}}>{fmt(c.value)}</div>
                 <button onClick={()=>removeCharge(c.id)} className="btn-hover"
                   style={{background:C.redDim,border:`1px solid ${C.red}33`,borderRadius:7,
                   color:C.red,padding:"4px 8px",cursor:"pointer",fontSize:12,fontWeight:700,
@@ -650,7 +677,8 @@ function CreditCardWidget({ monthData, onUpdateMonth, monthIdx, allYearData, onU
 }
 
 // ─── Month Panel ──────────────────────────────────────────────────────────────
-function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear }) {
+function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear,
+                      nextMonthData, nextLabel, onSyncCC }) {
   const isMobile = useIsMobile();
   const [desc,setDesc]       = useState("");
   const [val,setVal]         = useState("");
@@ -715,8 +743,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
   return (
     <div className="fade-up">
       {/* Credit Card Widget - always at the top */}
-      <CreditCardWidget monthData={monthData} onUpdateMonth={onUpdateMonth}
-        monthIdx={monthIdx} allYearData={allYearData} onUpdateYear={onUpdateYear}/>
+      <CreditCardWidget monthData={monthData}
+        nextMonthData={nextMonthData} nextLabel={nextLabel} onSyncCC={onSyncCC}/>
 
       <BalanceHero planned={stats.planned} actual={stats.actual}
         cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}/>
@@ -1253,6 +1281,25 @@ useEffect(() => {
     setData(prev=>({...prev,[year]:newYearData}));
   },[year]);
 
+  // Atualiza vários meses (inclusive de anos diferentes) numa única gravação.
+  // Usado pelo cartão: dez/2026 grava os gastos e jan/2027 recebe o realizado da fatura.
+  const updMonths = useCallback((updates)=>{
+    setData(prev=>{
+      const next={...prev};
+      updates.forEach(({y,m,md})=>{
+        const base=next[y]||emptyYear();               // cria o ano se ainda não existir
+        next[y]={...base, months:{...base.months,[m]:md}};
+      });
+      return next;
+    });
+  },[]);
+
+  // Mês em que cai a fatura do cartão: o seguinte, virando o ano em dezembro
+  const nextYear     = month===11 ? year+1 : year;
+  const nextMonthIdx = (month+1)%12;
+  const nextMd       = (data[nextYear]||emptyYear()).months[nextMonthIdx]||emptyMonth();
+  const nextLabel    = `${MONTHS[nextMonthIdx]}/${String(nextYear).slice(2)}`;
+
   const {cumPlanned,cumActual} = calcCumulative(yd,month,year);
 
   if(!loaded) return(
@@ -1379,6 +1426,12 @@ useEffect(() => {
                 onUpdateMonth={updated=>updMonth(month,updated)}
                 onUpdateYear={updYear}
                 allYearData={yd}
+                nextMonthData={nextMd}
+                nextLabel={nextLabel}
+                onSyncCC={(cur,nxt)=>updMonths([
+                  {y:year,     m:month,        md:cur},   // mês atual (gastos do cartão)
+                  {y:nextYear, m:nextMonthIdx, md:nxt},   // mês da fatura (realizado/previsto)
+                ])}
               />
             </>
           ) : (
