@@ -49,6 +49,25 @@ function mergeCharges(list) {
   return [...map.values()];
 }
 
+// Converte "dd/mm/aaaa" (formato salvo nos gastos) em número para ordenar por data
+const parseBR = s => { const [d,m,y]=(s||"").split("/").map(Number); return y ? new Date(y,m-1,d).getTime() : 0; };
+
+// Lista das categorias do cartão usadas por último, em todos os meses e anos,
+// sem repetir (mais recente primeiro). Alimenta a lista que abre no campo "Categoria".
+function recentCategories(allData, limit=15) {
+  const seen = new Map(); // nome normalizado → { nome, data mais recente }
+  Object.values(allData||{}).forEach(yd => {
+    Object.values(yd?.months||{}).forEach(md => {
+      (md?.ccCharges||[]).forEach(c => {
+        const k = normCat(c.category);
+        const t = parseBR(c.date);
+        if (!seen.has(k) || seen.get(k).t < t) seen.set(k, { name:(c.category||"Sem categoria").trim(), t });
+      });
+    });
+  });
+  return [...seen.values()].sort((a,b)=>b.t-a.t).slice(0,limit).map(x=>x.name);
+}
+
 function calcMonth(month) {
   const tPR = month.receitas.reduce((s,r)=>s+(r.planned||0),0);
   const tPE = month.despesas.reduce((s,r)=>s+(r.planned||0),0);
@@ -433,9 +452,11 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
 // nextMonthData: dados do mês em que a fatura cai (em dezembro, é janeiro do ano seguinte)
 // nextLabel:     rótulo desse mês, ex. "Jan/27"
 // onSyncCC:      grava o mês atual e o mês da fatura de uma vez (mesmo se forem anos diferentes)
-function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC }) {
+// recentCats:    categorias usadas recentemente (todos os meses), para a lista de sugestões
+function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recentCats=[] }) {
   const [newCharge,setNewCharge] = useState("");
   const [newCat,setNewCat]       = useState("");
+  const [showSug,setShowSug]     = useState(false); // lista de categorias aberta?
   const [editPlan,setEditPlan]   = useState(false);
   const [planInput,setPlanInput] = useState("");
   const [collapsed,setCollapsed] = useState(true);
@@ -510,8 +531,9 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC }) {
     setEditPlan(false);
   };
 
-  // categorias distintas já usadas para sugestão
-  const usedCats = [...new Set(charges.map(c=>c.category).filter(Boolean))];
+  // Sugestões: categorias recentes, filtradas pelo que já foi digitado
+  const typed    = normCat(newCat||"");
+  const sugCats  = recentCats.filter(c => !newCat.trim() || (normCat(c).includes(typed) && normCat(c)!==typed));
 
   return (
     <div style={{background:`linear-gradient(145deg,#1e3a5f1a,${C.card})`,
@@ -599,26 +621,47 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC }) {
 
         {/* Quick-add */}
         <div className="cc-quick-add" style={{display:"flex",gap:8,alignItems:"stretch",flexWrap:"wrap",marginBottom:12}}>
+          {/* 1º campo (esquerda): Categoria, com lista de recentes ao tocar */}
+          <div className="cc-field-cat" style={{position:"relative",display:"flex",alignItems:"center",gap:6,flex:"1 1 100px",minWidth:0,
+            background:C.surface,border:`1px solid #3b82f655`,borderRadius:9,padding:"0 10px"}}>
+            <span style={{fontSize:13,color:C.textDim,flexShrink:0}}>🏷️</span>
+            <input value={newCat} onChange={e=>{setNewCat(e.target.value);setShowSug(true);}}
+              placeholder="Categoria" autoComplete="off"
+              onFocus={()=>setShowSug(true)}
+              // Fecha com pequeno atraso para o toque na sugestão ser registrado antes
+              onBlur={()=>setTimeout(()=>setShowSug(false),200)}
+              style={{background:"transparent",border:"none",outline:"none",color:C.text,
+                fontSize:13,fontFamily:"inherit",padding:"9px 0",flex:1,minWidth:0}}
+              onKeyDown={e=>{if(e.key==="Enter"){setShowSug(false);addCharge();} if(e.key==="Escape")setShowSug(false);}}/>
+
+            {/* Lista suspensa com as últimas categorias usadas */}
+            {showSug && sugCats.length>0 && (
+              <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,right:0,zIndex:50,
+                background:C.card,border:`1px solid ${C.blue}55`,borderRadius:10,
+                boxShadow:"0 8px 24px #000a",maxHeight:240,overflowY:"auto"}}>
+                <div style={{padding:"7px 12px",fontSize:10,color:C.textFaint,fontWeight:700,letterSpacing:0.8,
+                  borderBottom:`1px solid ${C.border}`}}>RECENTES</div>
+                {sugCats.map(c=>(
+                  <div key={c}
+                    onClick={()=>{setNewCat(c);setShowSug(false);}} // preenche o campo com a categoria
+                    className="row-hover"
+                    style={{padding:"10px 12px",fontSize:13,color:C.textMid,fontWeight:600,cursor:"pointer",
+                      borderBottom:`1px solid ${C.border}22`}}>
+                    🏷️ {c}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {/* 2º campo (direita): Valor */}
           <div className="cc-field-val" style={{display:"flex",alignItems:"center",gap:6,flex:"0 0 110px",
             background:C.surface,border:`1px solid #3b82f655`,borderRadius:9,padding:"0 10px"}}>
             <span style={{fontSize:13,color:C.textDim,fontWeight:700,flexShrink:0}}>R$</span>
-            <input type="number" value={newCharge} onChange={e=>setNewCharge(e.target.value)}
+            <input type="number" inputMode="decimal" value={newCharge} onChange={e=>setNewCharge(e.target.value)}
               placeholder="Valor"
               style={{background:"transparent",border:"none",outline:"none",color:C.text,
                 fontSize:13,fontFamily:"inherit",padding:"9px 0",flex:1,fontWeight:600,minWidth:0}}
               onKeyDown={e=>e.key==="Enter"&&addCharge()}/>
-          </div>
-          <div className="cc-field-cat" style={{display:"flex",alignItems:"center",gap:6,flex:"1 1 100px",minWidth:0,
-            background:C.surface,border:`1px solid #3b82f655`,borderRadius:9,padding:"0 10px"}}>
-            <span style={{fontSize:13,color:C.textDim,flexShrink:0}}>🏷️</span>
-            <input list="cc-cats" value={newCat} onChange={e=>setNewCat(e.target.value)}
-              placeholder="Categoria"
-              style={{background:"transparent",border:"none",outline:"none",color:C.text,
-                fontSize:13,fontFamily:"inherit",padding:"9px 0",flex:1,minWidth:0}}
-              onKeyDown={e=>e.key==="Enter"&&addCharge()}/>
-            <datalist id="cc-cats">
-              {usedCats.map(c=><option key={c} value={c}/>)}
-            </datalist>
           </div>
           <button onClick={addCharge} className="btn-hover cc-add-btn"
             style={{background:"#3b82f622",border:"1px solid #3b82f655",borderRadius:9,
@@ -678,7 +721,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC }) {
 
 // ─── Month Panel ──────────────────────────────────────────────────────────────
 function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear,
-                      nextMonthData, nextLabel, onSyncCC }) {
+                      nextMonthData, nextLabel, onSyncCC, recentCats }) {
   const isMobile = useIsMobile();
   const [desc,setDesc]       = useState("");
   const [val,setVal]         = useState("");
@@ -744,7 +787,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
     <div className="fade-up">
       {/* Credit Card Widget - always at the top */}
       <CreditCardWidget monthData={monthData}
-        nextMonthData={nextMonthData} nextLabel={nextLabel} onSyncCC={onSyncCC}/>
+        nextMonthData={nextMonthData} nextLabel={nextLabel} onSyncCC={onSyncCC}
+        recentCats={recentCats}/>
 
       <BalanceHero planned={stats.planned} actual={stats.actual}
         cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}/>
@@ -1428,6 +1472,7 @@ useEffect(() => {
                 allYearData={yd}
                 nextMonthData={nextMd}
                 nextLabel={nextLabel}
+                recentCats={recentCategories(data)}   // categorias recentes de todos os meses/anos
                 onSyncCC={(cur,nxt)=>updMonths([
                   {y:year,     m:month,        md:cur},   // mês atual (gastos do cartão)
                   {y:nextYear, m:nextMonthIdx, md:nxt},   // mês da fatura (realizado/previsto)
