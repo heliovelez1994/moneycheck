@@ -12,15 +12,18 @@ const MONTHS_FULL = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julh
 const CATS = {
   receita: ["Salário","13º Salário","PLR","Férias","Abono","Nilce","Cláudio","Outros"],
   despesa: ["Apartamento","Diarista","Celular","Amortização","Viagem","Outros"],
+  reserva: ["Amortização","CDB"],   // tipos de reserva sugeridos (pode digitar outros)
 };
+// Tipo do lançamento → chave onde fica guardado no mês
+const KEY = { receita:"receitas", despesa:"despesas", reserva:"reservas" };
 const CAT_ICONS = {
   "Salário":"💼","Cartão de Crédito":"💳","13º Salário":"🎁","PLR":"🏆","Férias":"🌴","Abono":"📋",
-  "Nilce":"👩‍🦰","Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱","Amortização":"🏠","Viagem":"✈️","Nubank":"🟪",
+  "Nilce":"👩‍🦰","Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱","Amortização":"🏠","Viagem":"✈️","Nubank":"🟪","CDB":"🏦",
   
 };
 
 // ─── Data helpers ─────────────────────────────────────────────────────────────
-const emptyMonth = () => ({ receitas: [], despesas: [] });
+const emptyMonth = () => ({ receitas: [], despesas: [], reservas: [] });
 const emptyYear  = () => { const m={}; for(let i=0;i<12;i++) m[i]=emptyMonth(); return { months:m }; };
 const uid  = () => Math.random().toString(36).slice(2);
 const fmt  = v => new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL",minimumFractionDigits:0,maximumFractionDigits:0}).format(v||0);
@@ -68,15 +71,56 @@ function recentCategories(allData, limit=15) {
   return [...seen.values()].sort((a,b)=>b.t-a.t).slice(0,limit).map(x=>x.name);
 }
 
+// ─── Reservas: soma lançamentos do mesmo tipo ─────────────────────────────────
+// Ao adicionar uma reserva de um tipo que já existe no mês (ex.: 2º aporte em CDB),
+// soma no lançamento existente em vez de criar outra linha.
+function pushReserva(list, entry) {
+  const arr = [...(list||[])];
+  const i = arr.findIndex(r => normCat(r.desc) === normCat(entry.desc));
+  if (i < 0) return [...arr, entry];
+  const r = arr[i];
+  arr[i] = { ...r,
+    planned: (r.planned||0) + (entry.planned||0),
+    actual:  (r.actual==null && entry.actual==null) ? null : (r.actual||0) + (entry.actual||0) };
+  return arr;
+}
+
+// Anos existentes nos dados, em ordem, até o ano informado
+const yearsUpTo = (allData, year) =>
+  Object.keys(allData||{}).map(Number).filter(y=>Number.isFinite(y) && y<=year).sort((a,b)=>a-b);
+
+// Saldo acumulado de cada tipo de reserva desde o 1º mês com dados até (e incluindo)
+// o mês informado, atravessando a virada do ano (dez → jan). Conta só o realizado.
+// Retorna { "cdb": { name:"CDB", acum: 1234 }, ... }
+function reserveBalances(allData, year, upToMonth) {
+  const map = {};
+  yearsUpTo(allData, year).forEach(y => {
+    const last = y < year ? 11 : upToMonth;
+    for (let i=0; i<=last; i++) {
+      (allData[y]?.months?.[i]?.reservas||[]).forEach(r => {
+        const k = normCat(r.desc);
+        if (!map[k]) map[k] = { name:(r.desc||"").trim(), acum:0 };
+        map[k].acum += r.actual!=null ? r.actual : 0;
+      });
+    }
+  });
+  return map;
+}
+
 function calcMonth(month) {
-  const tPR = month.receitas.reduce((s,r)=>s+(r.planned||0),0);
-  const tPE = month.despesas.reduce((s,r)=>s+(r.planned||0),0);
+  const rec = month.receitas||[], desp = month.despesas||[], res = month.reservas||[];
+  const tPR = rec.reduce((s,r)=>s+(r.planned||0),0);
+  const tPE = desp.reduce((s,r)=>s+(r.planned||0),0);
+  const tPV = res.reduce((s,r)=>s+(r.planned||0),0);            // reservas planejadas
   // Apenas valores explicitamente realizados
-  const tAR = month.receitas.reduce((s,r)=>s+(r.actual!=null?r.actual:0),0);
-  const tAE = month.despesas.reduce((s,r)=>s+(r.actual!=null?r.actual:0),0);
+  const tAR = rec.reduce((s,r)=>s+(r.actual!=null?r.actual:0),0);
+  const tAE = desp.reduce((s,r)=>s+(r.actual!=null?r.actual:0),0);
+  const tAV = res.reduce((s,r)=>s+(r.actual!=null?r.actual:0),0); // reservas realizadas
   const tAR_only = tAR;
   const tAE_only = tAE;
-  return { tPR, tPE, tAR, tAE, tAR_only, tAE_only, planned:tPR-tPE, actual:tAR-tAE };
+  // Saldo do mês = Receitas − Reservas − Despesas (o que sobra na conta corrente)
+  return { tPR, tPE, tPV, tAR, tAE, tAV, tAR_only, tAE_only,
+           planned:tPR-tPV-tPE, actual:tAR-tAV-tAE };
 }
 
 // Retorna true se o mês/ano é estritamente no futuro (após o mês atual)
@@ -93,21 +137,27 @@ function calcMonthForDisplay(month, year, monthIdx) {
   if (isFutureMonth(year, monthIdx)) {
     // Mês futuro sem nenhum realizado: zerar actual
     const hasAnyActual =
-      month.receitas.some(r=>r.actual!=null) ||
-      month.despesas.some(r=>r.actual!=null);
+      (month.receitas||[]).some(r=>r.actual!=null) ||
+      (month.despesas||[]).some(r=>r.actual!=null) ||
+      (month.reservas||[]).some(r=>r.actual!=null);
     if (!hasAnyActual) {
-      return { ...base, tAR:0, tAE:0, tAR_only:0, tAE_only:0, actual:0 };
+      return { ...base, tAR:0, tAE:0, tAV:0, tAR_only:0, tAE_only:0, actual:0 };
     }
   }
   return base;
 }
 
-function calcCumulative(yearData, upToMonth, year) {
+// Saldo em Conta: soma dos saldos mensais desde o 1º mês com dados até o mês
+// informado, SEM zerar na virada do ano (o dinheiro em conta continua de dez para jan).
+function calcCumulativeAll(allData, year, upToMonth) {
   let cumPlanned=0, cumActual=0;
-  for(let i=0;i<=upToMonth;i++){
-    const s=calcMonthForDisplay(yearData.months[i]||emptyMonth(), year, i);
-    cumPlanned+=s.planned; cumActual+=s.actual;
-  }
+  yearsUpTo(allData, year).forEach(y => {
+    const last = y < year ? 11 : upToMonth;
+    for (let i=0; i<=last; i++) {
+      const s = calcMonthForDisplay(allData[y]?.months?.[i]||emptyMonth(), y, i);
+      cumPlanned += s.planned; cumActual += s.actual;
+    }
+  });
   return { cumPlanned, cumActual };
 }
 
@@ -120,6 +170,7 @@ const C = {
   blue:"#60a5fa",  blueDim:"#60a5fa22",
   red:"#f87171",   redDim:"#f8717122",
   orange:"#fb923c",yellow:"#fbbf24",
+  cyan:"#22d3ee",  cyanDim:"#22d3ee22",   // cor das reservas
   text:"#f8fafc",      // muito mais claro
   textMid:"#cbd5e1",   // médio claro
   textDim:"#94a3b8",   // subtítulos visíveis
@@ -318,10 +369,12 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel }) {
 
   return (
     <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:22,flexWrap:"wrap"}}>
+      {/* 1º: Saldo em Conta (acumulado de todos os meses, sem zerar na virada do ano) */}
+      <Card title="Saldo em Conta" ico="🏦"
+        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned} dv={cumDelta} accent={C.purple} hideArrow/>
+      {/* 2º: Saldo do mês (Receitas − Reservas − Despesas) */}
       <Card title={`Saldo · ${monthLabel}`} ico="📅"
         mainVal={actual} subLabel="Planejado" subVal={planned} dv={delta} accent={C.blue} hideArrow/>
-      <Card title={`Acumulado Jan–${monthLabel}`} ico="📊"
-        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned} dv={cumDelta} accent={C.purple} hideArrow/>
     </div>
   );
 }
@@ -719,9 +772,160 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   );
 }
 
+// ─── Reserva Row ──────────────────────────────────────────────────────────────
+// Uma linha por tipo de reserva: aporte do mês + saldo acumulado.
+// row = { name, acum, entries:[lançamentos deste mês desse tipo] }
+function ReservaRow({ row, onUpdate, onDelete, last }) {
+  const [editing,setEditing] = useState(false);
+  const [lp,setLp] = useState("");
+  const [la,setLa] = useState("");
+  const e = row.entries[0];                                          // lançamento do mês (se houver)
+  const mesAct  = row.entries.reduce((s,x)=>s+(x.actual!=null?x.actual:0),0);
+  const mesPlan = row.entries.reduce((s,x)=>s+(x.planned||0),0);
+  const pendente = row.entries.length>0 && row.entries.every(x=>x.actual==null); // só planejado
+  const grid = "minmax(0,1fr) auto auto 30px";
+
+  const save = () => {
+    const p = parseFloat(lp)||0;
+    const a = la!=="" ? parseFloat(la) : p;   // sem realizado informado → assume o planejado
+    onUpdate(e.id, {planned:p, actual:a});
+    setEditing(false);
+  };
+
+  // Modo edição: planejado e realizado do aporte deste mês
+  if (editing) return (
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"10px 14px",
+      background:"#091220",borderBottom:last?"none":`1px solid ${C.border}`}}>
+      <span style={{fontSize:13,color:C.text,fontWeight:700,flex:"1 1 100%"}}>{catIcon(row.name)} {row.name}</span>
+      <input type="number" inputMode="decimal" value={lp} onChange={x=>setLp(x.target.value)}
+        placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
+      <input type="number" inputMode="decimal" value={la} onChange={x=>setLa(x.target.value)}
+        placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
+      <button onClick={save} className="btn-hover"
+        style={{background:C.greenDim,border:`1px solid ${C.green}55`,borderRadius:9,color:C.green,
+        padding:"7px 14px",cursor:"pointer",fontSize:13,fontWeight:800}}>✓</button>
+      <button onClick={()=>setEditing(false)} className="btn-hover"
+        style={{background:"#1e293b",border:`1px solid ${C.border}`,borderRadius:9,color:C.textMid,
+        padding:"7px 12px",cursor:"pointer",fontSize:13}}>✕</button>
+    </div>
+  );
+
+  return (
+    <div className="row-hover" style={{display:"grid",gridTemplateColumns:grid,alignItems:"center",gap:10,
+      padding:"11px 14px",borderBottom:last?"none":`1px solid ${C.border}18`}}>
+      {/* Tipo */}
+      <div style={{display:"flex",alignItems:"center",gap:9,minWidth:0}}>
+        <div style={{width:32,height:32,borderRadius:9,background:C.cyanDim,flexShrink:0,
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>{catIcon(row.name)}</div>
+        <div style={{minWidth:0}}>
+          <div style={{color:C.text,fontSize:14,fontWeight:600,wordBreak:"break-word"}}>{row.name}</div>
+          {/* Planejado do mês, quando diferente do realizado */}
+          {row.entries.length>0 && mesPlan!==mesAct && (
+            <div style={{fontSize:11,color:C.textFaint}}>plan. {fmt(mesPlan)}</div>
+          )}
+        </div>
+      </div>
+      {/* Aporte no mês */}
+      <div style={{textAlign:"right",fontSize:13,fontWeight:700,whiteSpace:"nowrap",
+        color: row.entries.length===0 ? C.textFaint : pendente ? C.textDim : C.cyan,
+        fontStyle: pendente ? "italic" : "normal"}}>
+        {row.entries.length===0 ? "—" : pendente ? `🔄 ${fmt(mesPlan)}` : `+${fmt(mesAct)}`}
+      </div>
+      {/* Saldo acumulado até este mês */}
+      <div style={{textAlign:"right",fontSize:15,fontWeight:900,color:C.text,whiteSpace:"nowrap"}}>{fmt(row.acum)}</div>
+      {/* Ações: só existem se houver lançamento neste mês */}
+      <div style={{display:"flex",flexDirection:"column",gap:4,alignItems:"flex-end"}}>
+        {/* ✓ Realizar: confirma o planejado como aplicado (passa a acumular) */}
+        {pendente && (
+          <button title="Realizar" className="btn-hover"
+            onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}
+            style={{background:C.greenDim,border:`1px solid ${C.green}44`,borderRadius:6,color:C.green,
+            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:800}}>✓</button>
+        )}
+        {row.entries.length===1 && (
+          <button onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}} className="btn-hover"
+            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:6,color:C.blue,
+            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:700}}>✎</button>
+        )}
+        {row.entries.length>0 && (
+          <button onClick={()=>onDelete(row.entries.map(x=>x.id))} className="btn-hover"
+            style={{background:C.redDim,border:`1px solid ${C.red}44`,borderRadius:6,color:C.red,
+            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:700}}>✕</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Reserva Block ────────────────────────────────────────────────────────────
+// reserveAcum: saldo acumulado por tipo até este mês (vem do App, cruzando anos)
+function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }) {
+  const entries = monthData.reservas||[];
+
+  // Junta os tipos que têm saldo acumulado com os que têm aporte neste mês
+  const rowsMap = new Map();
+  Object.entries(reserveAcum||{}).forEach(([k,v])=>rowsMap.set(k,{key:k,name:v.name,acum:v.acum,entries:[]}));
+  entries.forEach(e=>{
+    const k = normCat(e.desc);
+    const r = rowsMap.get(k) || {key:k,name:(e.desc||"").trim(),acum:0,entries:[]};
+    rowsMap.set(k,{...r,entries:[...r.entries,e]});
+  });
+  const rows = [...rowsMap.values()]
+    .filter(r=>Math.round(r.acum)!==0 || r.entries.length>0)   // esconde tipos zerados sem aporte
+    .sort((a,b)=>b.acum-a.acum);
+
+  const totalAcum = rows.reduce((s,r)=>s+r.acum,0);
+  const totalMes  = entries.reduce((s,e)=>s+(e.actual!=null?e.actual:0),0);
+  const grid = "minmax(0,1fr) auto auto 30px";
+
+  return (
+    <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginBottom:14}}>
+      {/* Cabeçalho com total acumulado e aporte do mês */}
+      <div style={{background:`${C.cyan}0d`,padding:"14px 16px",borderBottom:`1px solid ${C.border}`,
+        display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <span style={{fontSize:20}}>🏦</span>
+          <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
+        </div>
+        <div style={{textAlign:"right"}}>
+          <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalAcum)}</div>
+          <div style={{fontSize:12,color:C.textDim}}>em {monthLabel} <span style={{fontWeight:700}}>+{fmt(totalMes)}</span></div>
+        </div>
+      </div>
+
+      {rows.length===0 ? (
+        <div style={{padding:"24px 12px",textAlign:"center"}}>
+          <div style={{fontSize:28,marginBottom:6}}>📭</div>
+          <div style={{color:C.textFaint,fontSize:13,fontStyle:"italic"}}>
+            Nenhuma reserva — use “Adicionar Lançamento” › Reserva
+          </div>
+        </div>
+      ) : (<>
+        {/* Cabeçalho das colunas */}
+        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"9px 14px",background:"#05080f",
+          fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6}}>
+          <span>TIPO</span><span style={{textAlign:"right"}}>NO MÊS</span>
+          <span style={{textAlign:"right"}}>ACUMULADO</span><span/>
+        </div>
+        {rows.map((r,i)=>(
+          <ReservaRow key={r.key} row={r} last={i===rows.length-1} onUpdate={onUpdate} onDelete={onDelete}/>
+        ))}
+        {/* Total */}
+        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"10px 14px",
+          background:`${C.cyan}0a`,borderTop:`1px solid ${C.border}`,alignItems:"center"}}>
+          <span style={{fontSize:12,color:C.textMid,fontWeight:800}}>TOTAL</span>
+          <span style={{textAlign:"right",fontSize:13,fontWeight:800,color:C.cyan,whiteSpace:"nowrap"}}>+{fmt(totalMes)}</span>
+          <span style={{textAlign:"right",fontSize:15,fontWeight:900,color:C.cyan,whiteSpace:"nowrap"}}>{fmt(totalAcum)}</span>
+          <span/>
+        </div>
+      </>)}
+    </div>
+  );
+}
+
 // ─── Month Panel ──────────────────────────────────────────────────────────────
 function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear,
-                      nextMonthData, nextLabel, onSyncCC, recentCats }) {
+                      nextMonthData, nextLabel, onSyncCC, recentCats, reserveAcum }) {
   const isMobile = useIsMobile();
   const [desc,setDesc]       = useState("");
   const [val,setVal]         = useState("");
@@ -737,27 +941,35 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
 
   const add = () => {
     if(!desc||!val) return;
-    const newEntry = {id:uid(),desc,planned:parseFloat(val),actual:null,recurrent:repeat};
+    const v   = parseFloat(val);
+    const key = KEY[addType];
+
+    // Cria o lançamento para o mês m.
+    // Todos os tipos (inclusive Reserva) entram só como PLANEJADOS (actual:null).
+    // A reserva só acumula quando for realizada (botão ✓ ou ✎ no bloco Reservas).
+    const mkEntry = (m) => ({
+      id:uid(), desc:desc.trim(), planned:v, recurrent:repeat, actual:null,
+    });
+
+    // Coloca o lançamento no mês; reservas do mesmo tipo são somadas numa linha só
+    const put = (monthObj, m) => {
+      const mo = {...emptyMonth(), ...(monthObj||{})};
+      const e  = mkEntry(m);
+      mo[key] = addType==="reserva" ? pushReserva(mo[key], e) : [...(mo[key]||[]), e];
+      return mo;
+    };
 
     // Build updated year to apply repetition
     const updatedYear = { months: {...allYearData.months} };
 
     // Always add to current month
-    const curMonth = {...(updatedYear.months[monthIdx]||emptyMonth())};
-    curMonth[addType==="receita"?"receitas":"despesas"] = [
-      ...curMonth[addType==="receita"?"receitas":"despesas"],
-      newEntry
-    ];
-    updatedYear.months[monthIdx] = curMonth;
+    updatedYear.months[monthIdx] = put(updatedYear.months[monthIdx], monthIdx);
 
     // Apply to future months if repeat
     if(repeat) {
       const maxMonth = repeatMode==="forever" ? 11 : Math.min(monthIdx + repeatCount, 11);
       for(let m = monthIdx+1; m <= maxMonth; m++){
-        const futureMonth = {...(updatedYear.months[m]||emptyMonth())};
-        const key = addType==="receita"?"receitas":"despesas";
-        futureMonth[key] = [...futureMonth[key], {...newEntry,id:uid()}];
-        updatedYear.months[m] = futureMonth;
+        updatedYear.months[m] = put(updatedYear.months[m], m);
       }
     }
 
@@ -765,14 +977,23 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
     setDesc(""); setVal(""); setRepeat(false); setRepeatCount(3); setShowAdd(false);
   };
 
+  // Editar/excluir funcionam para receita, despesa e reserva
+  // id pode ser um id ou uma lista de ids; ch pode ser um objeto ou uma função (lançamento → mudanças)
   const updEntry=(type,id,ch)=>{
-    const k=type==="receita"?"receitas":"despesas";
-    onUpdateMonth({...monthData,[k]:monthData[k].map(e=>e.id===id?{...e,...ch}:e)});
+    const k=KEY[type];
+    const ids=Array.isArray(id)?id:[id];
+    onUpdateMonth({...monthData,[k]:(monthData[k]||[]).map(e=>
+      ids.includes(e.id) ? {...e,...(typeof ch==="function"?ch(e):ch)} : e)});
   };
   const delEntry=(type,id)=>{
-    const k=type==="receita"?"receitas":"despesas";
-    onUpdateMonth({...monthData,[k]:monthData[k].filter(e=>e.id!==id)});
+    const k=KEY[type];
+    const ids=Array.isArray(id)?id:[id];   // reserva pode excluir vários de uma vez
+    onUpdateMonth({...monthData,[k]:(monthData[k]||[]).filter(e=>!ids.includes(e.id))});
   };
+
+  // Sugestões de tipo de reserva: padrão + tipos já usados
+  const reservaTypes = [...new Set([...CATS.reserva, ...Object.values(reserveAcum||{}).map(r=>r.name)])];
+  const typeLabel = {receita:"esta receita", despesa:"esta despesa", reserva:"esta reserva"}[addType];
 
   const barData = [...monthData.despesas]
     .sort((a,b)=>(b.actual!=null?b.actual:b.planned)-(a.actual!=null?a.actual:a.planned))
@@ -841,6 +1062,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
               <select value={addType} onChange={e=>setAddType(e.target.value)} style={inp({cursor:"pointer",minWidth:140})}>
                 <option value="receita">💰 Receita</option>
                 <option value="despesa">💸 Despesa</option>
+                <option value="reserva">🏦 Reserva</option>
               </select>
             </div>
 
@@ -850,17 +1072,19 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                 background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"0 12px"}}>
                 <span style={{fontSize:20,flexShrink:0}}>{catIcon(desc)}</span>
                 <input list={`nc-${addType}`} value={desc} onChange={e=>setDesc(e.target.value)}
-                  placeholder="Ex: Salário, Nubank..."
+                  placeholder={addType==="reserva"?"Ex: CDB, Amortização...":"Ex: Salário, Nubank..."}
                   style={{background:"transparent",border:"none",outline:"none",color:C.text,
                     fontSize:14,fontFamily:"inherit",padding:"11px 0",flex:1}}/>
                 <datalist id={`nc-${addType}`}>
-                  {CATS[addType==="receita"?"receita":"despesa"].map(c=><option key={c} value={c}/>)}
+                  {(addType==="reserva" ? reservaTypes : CATS[addType]).map(c=><option key={c} value={c}/>)}
                 </datalist>
               </div>
             </div>
 
             <div style={{display:"flex",flexDirection:"column",gap:5}}>
-              <label style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.5}}>VALOR PLANEJADO</label>
+              <label style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.5}}>
+                VALOR PLANEJADO
+              </label>
               <input type="number" value={val} onChange={e=>setVal(e.target.value)}
                 placeholder="R$ 0,00" style={inp({width:160})}
                 onKeyDown={e=>e.key==="Enter"&&!repeat&&add()}/>
@@ -885,7 +1109,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                   🔁 Repetir lançamento
                 </div>
                 <div style={{fontSize:12,color:C.textFaint}}>
-                  Propagar este {addType} para os próximos meses
+                  Propagar {typeLabel} para os próximos meses
                 </div>
               </div>
             </div>
@@ -1036,6 +1260,11 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         ))}
       </div>
 
+      {/* Reservas: abaixo de Receitas/Despesas, com saldo acumulado por tipo */}
+      <ReservaBlock monthData={monthData} reserveAcum={reserveAcum} monthLabel={MONTHS[monthIdx]}
+        onUpdate={(id,ch)=>updEntry("reserva",id,ch)}
+        onDelete={ids=>delEntry("reserva",ids)}/>
+
       {/* Chart */}
       {monthData.despesas.length>0 && (
         <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"18px 20px"}} className="fade-up">
@@ -1072,6 +1301,7 @@ function AnnualView({ yearData, year }) {
     return {...s,m,i,cumP,cumA};
   });
   const totalPR=rows.reduce((s,r)=>s+r.tPR,0), totalPE=rows.reduce((s,r)=>s+r.tPE,0);
+  const totalPV=rows.reduce((s,r)=>s+(r.tPV||0),0);   // reservas planejadas no ano
   // Realizado acumulado só até mês atual
   const totalAR=rows.reduce((s,r)=>s+r.tAR,0), totalAE=rows.reduce((s,r)=>s+r.tAE,0);
   const annPlan=totalPR-totalPE, annAct=totalAR-totalAE, annDev=annAct-annPlan;
@@ -1123,7 +1353,7 @@ function AnnualView({ yearData, year }) {
           <div style={{fontSize:40,fontWeight:900,lineHeight:1,marginBottom:10,
             color:C.textDim}}>{fmt(annPlan)}</div>
           <div style={{fontSize:14,color:C.textFaint,fontWeight:600}}>
-            💰 {fmt(totalPR)}   💸 {fmt(totalPE)}
+            💰 {fmt(totalPR)}   🏦 {fmt(totalPV)}   💸 {fmt(totalPE)}
           </div>
         </div>
       </div>
@@ -1344,7 +1574,9 @@ useEffect(() => {
   const nextMd       = (data[nextYear]||emptyYear()).months[nextMonthIdx]||emptyMonth();
   const nextLabel    = `${MONTHS[nextMonthIdx]}/${String(nextYear).slice(2)}`;
 
-  const {cumPlanned,cumActual} = calcCumulative(yd,month,year);
+  // Saldo em Conta acumulado (cruza anos) e saldo das reservas por tipo até o mês aberto
+  const {cumPlanned,cumActual} = calcCumulativeAll(data,year,month);
+  const reserveAcum = reserveBalances(data,year,month);
 
   if(!loaded) return(
     <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
@@ -1414,7 +1646,7 @@ useEffect(() => {
             <div style={{display:"flex",overflowX:"auto",padding:"0 20px",scrollbarWidth:"none"}}>
             {MONTHS.map((m,i)=>{
               const s=calcMonthForDisplay(yd.months[i]||emptyMonth(), year, i);
-              const hasData=(yd.months[i]?.receitas?.length||0)+(yd.months[i]?.despesas?.length||0)>0;
+              const hasData=(yd.months[i]?.receitas?.length||0)+(yd.months[i]?.despesas?.length||0)+(yd.months[i]?.reservas?.length||0)>0;
               const isActive=month===i;
               const isToday=i===today.getMonth()&&year===today.getFullYear();
               return (
@@ -1473,6 +1705,7 @@ useEffect(() => {
                 nextMonthData={nextMd}
                 nextLabel={nextLabel}
                 recentCats={recentCategories(data)}   // categorias recentes de todos os meses/anos
+                reserveAcum={reserveAcum}             // saldo acumulado de cada reserva
                 onSyncCC={(cur,nxt)=>updMonths([
                   {y:year,     m:month,        md:cur},   // mês atual (gastos do cartão)
                   {y:nextYear, m:nextMonthIdx, md:nxt},   // mês da fatura (realizado/previsto)
