@@ -318,17 +318,25 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false }) {
 }
 
 // ─── Hero Cards ───────────────────────────────────────────────────────────────
-// Card 1 · Saldo em Conta: realizado acumulado (cruza anos) + planejado acumulado
-//          + lista pequena das reservas acumuladas por tipo.
-// Card 2 · Saldo do mês: destaque no Total Planejado (acumulado planejado)
-//          e, menor, o saldo previsto do mês.
-function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reserveAcum }) {
-  const cumDelta = cumActual - cumPlanned;
+// Card 1 · Saldo em Conta: saldo REALIZADO acumulado (Receitas − Despesas − Reservas,
+//          cruzando anos) + planejado acumulado + botão "Ver reservas".
+// Card 2 · Saldo do mês: saldo REALIZADO do mês em destaque e, menor, o planejado do mês.
+// monthReservas: lançamentos de reserva do mês aberto (para mostrar o aporte no mês)
+function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reserveAcum, monthReservas=[] }) {
+  const [showRes,setShowRes] = useState(false);   // lista de reservas aberta?
 
-  // Reservas com saldo, da maior para a menor
-  const reservas = Object.values(reserveAcum||{})
-    .filter(r=>Math.round(r.acum)!==0)
+  // Aporte realizado no mês por tipo de reserva
+  const mesPorTipo = {};
+  monthReservas.forEach(r=>{
+    const k = normCat(r.desc);
+    mesPorTipo[k] = (mesPorTipo[k]||0) + (r.actual!=null ? r.actual : 0);
+  });
+  // Reservas com saldo acumulado ou aporte no mês, da maior para a menor
+  const reservas = Object.entries(reserveAcum||{})
+    .map(([k,r])=>({ ...r, mes: mesPorTipo[k]||0 }))
+    .filter(r=>Math.round(r.acum)!==0 || r.mes!==0)
     .sort((a,b)=>b.acum-a.acum);
+  const totalRes = reservas.reduce((s,r)=>s+r.acum,0);
 
   // caption: rótulo pequeno acima do valor principal
   // dv: diferença para o pill "acima/abaixo do plano" (omitido = sem pill)
@@ -382,28 +390,48 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
     <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:22,flexWrap:"wrap"}}>
       {/* 1º: Saldo em Conta */}
       <Card title="Saldo em Conta" ico="🏦" accent={C.purple}
-        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned} dv={cumDelta}>
-        {/* Reservas acumuladas por tipo (texto pequeno) */}
-        {reservas.length>0 && (
-          <div style={{borderTop:`1px solid ${C.border}`,paddingTop:10}}>
-            <div style={{fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>
-              RESERVAS ACUMULADAS
-            </div>
-            {reservas.map(r=>(
-              <div key={r.name} style={{display:"flex",justifyContent:"space-between",gap:10,
-                fontSize:13,color:C.textMid,fontWeight:600,padding:"2px 0"}}>
-                <span>{catIcon(r.name)} {r.name}</span>
-                <span style={{color:C.cyan,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned}>
+        {/* Botão "Ver reservas" (mesmo estilo do "Ver gastos" do cartão) */}
+        <button onClick={()=>setShowRes(s=>!s)} className="btn-hover"
+          style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
+          color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
+          display:"inline-flex",alignItems:"center",gap:5}}>
+          {showRes?"▲ Recolher":"▼ Ver reservas"}
+        </button>
+
+        {/* Reservas realizadas no mês e acumuladas até o mês, por tipo */}
+        {showRes && (
+          <div style={{marginTop:12,background:"#050a12",borderRadius:10,border:`1px solid ${C.border}`,overflow:"hidden"}}>
+            {reservas.length===0 ? (
+              <div style={{padding:"14px",fontSize:13,color:C.textFaint,fontStyle:"italic"}}>Nenhuma reserva realizada</div>
+            ) : (<>
+              <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:10,padding:"8px 12px",
+                borderBottom:`1px solid ${C.border}`,fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6}}>
+                <span>TIPO</span><span style={{textAlign:"right"}}>NO MÊS</span><span style={{textAlign:"right"}}>ACUMULADO</span>
               </div>
-            ))}
+              {reservas.map(r=>(
+                <div key={r.name} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:10,
+                  padding:"9px 12px",borderBottom:`1px solid ${C.border}18`,fontSize:13,alignItems:"center"}}>
+                  <span style={{color:C.textMid,fontWeight:600,wordBreak:"break-word"}}>{catIcon(r.name)} {r.name}</span>
+                  <span style={{textAlign:"right",color:r.mes?C.cyan:C.textFaint,fontWeight:700,whiteSpace:"nowrap"}}>
+                    {r.mes ? `+${fmt(r.mes)}` : "—"}
+                  </span>
+                  <span style={{textAlign:"right",color:C.text,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+                </div>
+              ))}
+              <div style={{display:"flex",justifyContent:"space-between",padding:"9px 12px",background:`${C.cyan}0a`}}>
+                <span style={{fontSize:12,color:C.textDim,fontWeight:700}}>TOTAL RESERVAS</span>
+                <span style={{fontSize:14,color:C.cyan,fontWeight:900}}>{fmt(totalRes)}</span>
+              </div>
+            </>)}
           </div>
         )}
       </Card>
 
-      {/* 2º: Mês — destaque no Total Planejado; embaixo o saldo previsto do mês */}
+      {/* 2º: Mês — saldo realizado do mês em destaque; embaixo o planejado do mês */}
       <Card title={`Saldo · ${monthLabel}`} ico="📅" accent={C.blue}
-        caption="TOTAL PLANEJADO" mainVal={cumPlanned}
-        subLabel="Saldo do mês" subVal={planned}/>
+        caption="SALDO DO MÊS" mainVal={actual}
+        subLabel="Planejado mês" subVal={planned}/>
     </div>
   );
 }
@@ -420,6 +448,17 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
     onUpdate(entry.id,{desc:ld,planned:plannedVal,actual:actualVal});
     setEditing(false);
   };
+
+  // Abre a edição com os valores atuais. Na linha "Cartão de Crédito" ainda não
+  // confirmada, o Realizado já vem preenchido com o total da fatura (ccTotal).
+  const openEdit = () => {
+    setLd(entry.desc);
+    setLp(entry.planned||"");
+    setLa(entry.actual!=null ? entry.actual : (entry.ccTotal!=null ? entry.ccTotal : ""));
+    setEditing(true);
+  };
+  // Total da fatura diferente do confirmado (ou ainda não confirmado) → mostra aviso
+  const faturaPendente = entry.ccTotal!=null && entry.ccTotal!==entry.actual;
 
   const isRec  = type==="receita";
   const col    = isRec?C.green:C.red;
@@ -471,6 +510,10 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
           </div>
           <div>
             <div style={{color:C.text,fontSize:14,fontWeight:600}}>{entry.desc}</div>
+            {/* Cartão: total da fatura aguardando confirmação no ✎ */}
+            {faturaPendente && (
+              <div style={{fontSize:11,color:C.yellow,fontWeight:700}}>💳 fatura {fmt(entry.ccTotal)} · confirmar no ✎</div>
+            )}
             {entry.recurrent && (
               <div style={{fontSize:11,color:C.purple,fontWeight:700,display:"flex",alignItems:"center",gap:3}}>
                 🔁 Recorrente
@@ -504,7 +547,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
           )}
           {/* Botões — só mobile */}
           <div className="mobile-btns" style={{display:"none",gap:5,alignItems:"center",marginTop:1}}>
-            <button onClick={()=>setEditing(true)} className="btn-hover"
+            <button onClick={openEdit} className="btn-hover"
               style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:7,
               color:C.blue,padding:"4px 10px",cursor:"pointer",fontSize:12,fontWeight:700}}>✎</button>
             <button onClick={()=>onDelete(entry.id)} className="btn-hover"
@@ -517,7 +560,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
         <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
           {!isRec && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={false}/>}
           {isRec  && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={true}/>}
-          <button onClick={()=>setEditing(true)} className="btn-hover"
+          <button onClick={openEdit} className="btn-hover"
             style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:8,
             color:C.blue,padding:"5px 11px",cursor:"pointer",fontSize:13,fontWeight:700}}>✎</button>
           <button onClick={()=>onDelete(entry.id)} className="btn-hover"
@@ -578,11 +621,17 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
     const nextMonth = {...emptyMonth(), ...(nextMonthData||{})};
     let nextDesp = [...nextMonth.despesas];
     const nextIdx = nextDesp.findIndex(e=>e.desc==="Cartão de Crédito");
+    // O realizado do mês seguinte NÃO é mais alterado aqui: só muda quando você
+    // confirma no ✎ da linha "Cartão de Crédito" daquele mês. Aqui só guardamos
+    // o total da fatura (ccTotal), usado como sugestão na hora de confirmar.
+    const prevNext = nextIdx>=0 ? nextDesp[nextIdx] : null;
     const nextEntry = {
-      id: nextIdx>=0?nextDesp[nextIdx].id:uid(),
+      ...(prevNext||{}),
+      id: prevNext?prevNext.id:uid(),
       desc:"Cartão de Crédito",
-      planned: newPlannedNext!=null ? newPlannedNext : (nextIdx>=0?nextDesp[nextIdx].planned:0),
-      actual: total>0?total:null,
+      planned: newPlannedNext!=null ? newPlannedNext : (prevNext?prevNext.planned:0),
+      actual: prevNext ? (prevNext.actual ?? null) : null,   // mantém o que já foi confirmado
+      ccTotal: total,                                         // total atual da fatura
       recurrent:false,
     };
     if(nextIdx>=0) nextDesp[nextIdx]=nextEntry; else nextDesp.push(nextEntry);
@@ -1051,7 +1100,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
 
       <BalanceHero planned={stats.planned} actual={stats.actual}
         cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}
-        reserveAcum={reserveAcum}/>
+        reserveAcum={reserveAcum} monthReservas={monthData.reservas||[]}/>
 
       {/* Control card */}
       <div style={{...glassCard(alertColor,{marginBottom:18})}}>
