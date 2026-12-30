@@ -318,67 +318,95 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false }) {
 }
 
 // ─── Hero Cards ───────────────────────────────────────────────────────────────
-function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel }) {
-  const delta    = actual - planned;
+// Card 1 · Saldo em Conta: realizado acumulado (cruza anos) + planejado acumulado
+//          + lista pequena das reservas acumuladas por tipo.
+// Card 2 · Saldo do mês: destaque no Total Planejado (acumulado planejado)
+//          e, menor, o saldo previsto do mês.
+function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reserveAcum }) {
   const cumDelta = cumActual - cumPlanned;
 
-  const Card = ({ title, ico, mainVal, subLabel, subVal, dv, accent, hideArrow }) => {
-    const superouPlano = mainVal >= subVal;
-    return (
+  // Reservas com saldo, da maior para a menor
+  const reservas = Object.values(reserveAcum||{})
+    .filter(r=>Math.round(r.acum)!==0)
+    .sort((a,b)=>b.acum-a.acum);
+
+  // caption: rótulo pequeno acima do valor principal
+  // dv: diferença para o pill "acima/abaixo do plano" (omitido = sem pill)
+  // children: conteúdo extra no fim do card
+  const Card = ({ title, ico, caption, mainVal, subLabel, subVal, dv, accent, children }) => (
     <div style={glassCard(accent,{flex:1,minWidth:0})}>
       <div style={{position:"absolute",top:-50,right:-50,width:160,height:160,borderRadius:"50%",
         background:`radial-gradient(circle,${accent}1a,transparent 70%)`,pointerEvents:"none"}}/>
       <div style={{position:"absolute",bottom:-30,left:-30,width:100,height:100,borderRadius:"50%",
         background:`radial-gradient(circle,${accent}0d,transparent 70%)`,pointerEvents:"none"}}/>
 
+      {/* Título */}
       <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
         <div style={{width:36,height:36,borderRadius:11,background:`${accent}25`,
           display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,
           boxShadow:`0 2px 8px ${accent}33`}}>{ico}</div>
         <span style={{fontSize:12,color:accent,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>{title}</span>
-        {/* Ícone seta: só exibe se não for hideArrow */}
-        {!hideArrow && (
-          <span style={{marginLeft:"auto",fontSize:20,lineHeight:1,
-            color:superouPlano?C.green:C.red,
-            filter:superouPlano?"drop-shadow(0 0 6px #4ade8088)":"drop-shadow(0 0 6px #f8717188)"}}>
-            {superouPlano?"↑":"↓"}
-          </span>
-        )}
       </div>
 
+      {/* Valor principal (com rótulo opcional acima) */}
+      {caption && (
+        <div style={{fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>{caption}</div>
+      )}
       <div className="card-value" style={{fontSize:36,fontWeight:900,lineHeight:1,marginBottom:10,
         color:mainVal>=0?accent:C.red,
         textShadow:`0 0 24px ${mainVal>=0?accent:C.red}55`}}>
         {fmt(mainVal)}
       </div>
 
-      <div style={{fontSize:15,color:C.textMid,marginBottom:18,fontWeight:600}}>
+      {/* Linha secundária */}
+      <div style={{fontSize:15,color:C.textMid,marginBottom:dv!=null||children?14:0,fontWeight:600}}>
         {subLabel}:{" "}
         <span style={{color:C.textDim,fontWeight:800}}>{fmt(subVal)}</span>
       </div>
 
-      <div className="balance-pill" style={{display:"inline-flex",alignItems:"center",gap:7,
-        background:`${dv>=0?accent:C.red}18`,border:`1px solid ${dv>=0?accent:C.red}38`,
-        borderRadius:11,padding:"8px 16px",fontSize:14,fontWeight:800,color:dv>=0?accent:C.red}}>
-        <span style={{fontSize:16}}>{dv>=0?"📈":"📉"}</span>
-        {fmt(Math.abs(dv))} {dv>=0?"acima":"abaixo"} do plano
-      </div>
+      {children}
+
+      {/* Pill de desvio vs plano */}
+      {dv!=null && (
+        <div className="balance-pill" style={{display:"inline-flex",alignItems:"center",gap:7,marginTop:children?14:0,
+          background:`${dv>=0?accent:C.red}18`,border:`1px solid ${dv>=0?accent:C.red}38`,
+          borderRadius:11,padding:"8px 16px",fontSize:14,fontWeight:800,color:dv>=0?accent:C.red}}>
+          <span style={{fontSize:16}}>{dv>=0?"📈":"📉"}</span>
+          {fmt(Math.abs(dv))} {dv>=0?"acima":"abaixo"} do plano
+        </div>
+      )}
     </div>
   );
-  };
 
   return (
     <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:22,flexWrap:"wrap"}}>
-      {/* 1º: Saldo em Conta (acumulado de todos os meses, sem zerar na virada do ano) */}
-      <Card title="Saldo em Conta" ico="🏦"
-        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned} dv={cumDelta} accent={C.purple} hideArrow/>
-      {/* 2º: Saldo do mês (Receitas − Reservas − Despesas) */}
-      <Card title={`Saldo · ${monthLabel}`} ico="📅"
-        mainVal={actual} subLabel="Planejado" subVal={planned} dv={delta} accent={C.blue} hideArrow/>
+      {/* 1º: Saldo em Conta */}
+      <Card title="Saldo em Conta" ico="🏦" accent={C.purple}
+        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned} dv={cumDelta}>
+        {/* Reservas acumuladas por tipo (texto pequeno) */}
+        {reservas.length>0 && (
+          <div style={{borderTop:`1px solid ${C.border}`,paddingTop:10}}>
+            <div style={{fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>
+              RESERVAS ACUMULADAS
+            </div>
+            {reservas.map(r=>(
+              <div key={r.name} style={{display:"flex",justifyContent:"space-between",gap:10,
+                fontSize:13,color:C.textMid,fontWeight:600,padding:"2px 0"}}>
+                <span>{catIcon(r.name)} {r.name}</span>
+                <span style={{color:C.cyan,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* 2º: Mês — destaque no Total Planejado; embaixo o saldo previsto do mês */}
+      <Card title={`Saldo · ${monthLabel}`} ico="📅" accent={C.blue}
+        caption="TOTAL PLANEJADO" mainVal={cumPlanned}
+        subLabel="Saldo do mês" subVal={planned}/>
     </div>
   );
 }
-
 // ─── Entry Row ────────────────────────────────────────────────────────────────
 function EntryRow({ entry, type, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
@@ -773,17 +801,20 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
 }
 
 // ─── Reserva Row ──────────────────────────────────────────────────────────────
-// Uma linha por tipo de reserva: aporte do mês + saldo acumulado.
+// Mesmo formato das linhas de Receitas/Despesas: à esquerda ícone + nome
+// (e o acumulado do tipo); à direita realizado em destaque, "plan." em cinza
+// menor e os botões embaixo.
 // row = { name, acum, entries:[lançamentos deste mês desse tipo] }
 function ReservaRow({ row, onUpdate, onDelete, last }) {
   const [editing,setEditing] = useState(false);
   const [lp,setLp] = useState("");
   const [la,setLa] = useState("");
   const e = row.entries[0];                                          // lançamento do mês (se houver)
+  const has     = row.entries.length>0;
   const mesAct  = row.entries.reduce((s,x)=>s+(x.actual!=null?x.actual:0),0);
   const mesPlan = row.entries.reduce((s,x)=>s+(x.planned||0),0);
-  const pendente = row.entries.length>0 && row.entries.every(x=>x.actual==null); // só planejado
-  const grid = "minmax(0,1fr) auto auto 30px";
+  const pendente = has && row.entries.every(x=>x.actual==null);    // só planejado
+  const diff     = has && !pendente ? mesAct-mesPlan : 0;           // realizado vs planejado
 
   const save = () => {
     const p = parseFloat(lp)||0;
@@ -792,65 +823,71 @@ function ReservaRow({ row, onUpdate, onDelete, last }) {
     setEditing(false);
   };
 
+  // Estilo dos botões pequenos (igual aos das despesas no celular)
+  const btn = (bg,col) => ({background:bg,border:`1px solid ${col}44`,borderRadius:7,color:col,
+    padding:"4px 10px",cursor:"pointer",fontSize:12,fontWeight:700});
+
   // Modo edição: planejado e realizado do aporte deste mês
   if (editing) return (
-    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"10px 14px",
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"10px 12px",
       background:"#091220",borderBottom:last?"none":`1px solid ${C.border}`}}>
       <span style={{fontSize:13,color:C.text,fontWeight:700,flex:"1 1 100%"}}>{catIcon(row.name)} {row.name}</span>
       <input type="number" inputMode="decimal" value={lp} onChange={x=>setLp(x.target.value)}
         placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
       <input type="number" inputMode="decimal" value={la} onChange={x=>setLa(x.target.value)}
         placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
-      <button onClick={save} className="btn-hover"
-        style={{background:C.greenDim,border:`1px solid ${C.green}55`,borderRadius:9,color:C.green,
-        padding:"7px 14px",cursor:"pointer",fontSize:13,fontWeight:800}}>✓</button>
-      <button onClick={()=>setEditing(false)} className="btn-hover"
-        style={{background:"#1e293b",border:`1px solid ${C.border}`,borderRadius:9,color:C.textMid,
-        padding:"7px 12px",cursor:"pointer",fontSize:13}}>✕</button>
+      <button onClick={save} className="btn-hover" style={{...btn(C.greenDim,C.green),padding:"7px 14px",fontSize:13}}>✓</button>
+      <button onClick={()=>setEditing(false)} className="btn-hover" style={{...btn("#1e293b",C.textMid),padding:"7px 12px",fontSize:13}}>✕</button>
     </div>
   );
 
   return (
-    <div className="row-hover" style={{display:"grid",gridTemplateColumns:grid,alignItems:"center",gap:10,
-      padding:"11px 14px",borderBottom:last?"none":`1px solid ${C.border}18`}}>
-      {/* Tipo */}
-      <div style={{display:"flex",alignItems:"center",gap:9,minWidth:0}}>
-        <div style={{width:32,height:32,borderRadius:9,background:C.cyanDim,flexShrink:0,
-          display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>{catIcon(row.name)}</div>
+    <div className="row-hover" style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(120px,40%)",
+      alignItems:"center",gap:10,padding:"12px 12px",borderBottom:last?"none":`1px solid ${C.border}18`}}>
+      {/* Esquerda: ícone + nome + acumulado do tipo */}
+      <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+        <div style={{width:34,height:34,borderRadius:10,background:C.cyanDim,flexShrink:0,
+          display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{catIcon(row.name)}</div>
         <div style={{minWidth:0}}>
           <div style={{color:C.text,fontSize:14,fontWeight:600,wordBreak:"break-word"}}>{row.name}</div>
-          {/* Planejado do mês, quando diferente do realizado */}
-          {row.entries.length>0 && mesPlan!==mesAct && (
-            <div style={{fontSize:11,color:C.textFaint}}>plan. {fmt(mesPlan)}</div>
-          )}
+          <div style={{fontSize:11,color:C.cyan,fontWeight:700}}>acum. {fmt(row.acum)}</div>
         </div>
       </div>
-      {/* Aporte no mês */}
-      <div style={{textAlign:"right",fontSize:13,fontWeight:700,whiteSpace:"nowrap",
-        color: row.entries.length===0 ? C.textFaint : pendente ? C.textDim : C.cyan,
-        fontStyle: pendente ? "italic" : "normal"}}>
-        {row.entries.length===0 ? "—" : pendente ? `🔄 ${fmt(mesPlan)}` : `+${fmt(mesAct)}`}
-      </div>
-      {/* Saldo acumulado até este mês */}
-      <div style={{textAlign:"right",fontSize:15,fontWeight:900,color:C.text,whiteSpace:"nowrap"}}>{fmt(row.acum)}</div>
-      {/* Ações: só existem se houver lançamento neste mês */}
-      <div style={{display:"flex",flexDirection:"column",gap:4,alignItems:"flex-end"}}>
-        {/* ✓ Realizar: confirma o planejado como aplicado (passa a acumular) */}
-        {pendente && (
-          <button title="Realizar" className="btn-hover"
-            onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}
-            style={{background:C.greenDim,border:`1px solid ${C.green}44`,borderRadius:6,color:C.green,
-            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:800}}>✓</button>
+
+      {/* Direita: realizado em destaque, plan. em cinza menor, botões */}
+      <div style={{display:"flex",flexDirection:"column",gap:3,paddingLeft:6}}>
+        {!has ? (
+          <span style={{color:C.textFaint,fontSize:13}}>—</span>                 // sem aporte neste mês
+        ) : pendente ? (
+          <span style={{color:C.textFaint,fontSize:13}}>🔄</span>               // planejado, ainda não realizado
+        ) : (
+          <div style={{display:"flex",flexDirection:"column",gap:2}}>
+            <span style={{color:C.cyan,fontWeight:800,fontSize:14}}>{fmt(mesAct)}</span>
+            {/* Diferença vs plano: aplicar mais é bom (verde), menos é ruim (vermelho) */}
+            {diff!==0 && (
+              <span style={{fontSize:11,fontWeight:700,color:diff>0?C.green:C.red}}>
+                {diff>0?"▲":"▼"} {fmt(Math.abs(diff))}
+              </span>
+            )}
+          </div>
         )}
-        {row.entries.length===1 && (
-          <button onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}} className="btn-hover"
-            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:6,color:C.blue,
-            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:700}}>✎</button>
+        {has && mesPlan>0 && (
+          <span style={{fontSize:11,color:C.textDim,fontWeight:600}}>plan. {fmt(mesPlan)}</span>
         )}
-        {row.entries.length>0 && (
-          <button onClick={()=>onDelete(row.entries.map(x=>x.id))} className="btn-hover"
-            style={{background:C.redDim,border:`1px solid ${C.red}44`,borderRadius:6,color:C.red,
-            padding:"2px 7px",cursor:"pointer",fontSize:11,fontWeight:700}}>✕</button>
+        {has && (
+          <div style={{display:"flex",gap:5,alignItems:"center",marginTop:1,flexWrap:"wrap"}}>
+            {/* ✓ Realizar: confirma o planejado como aplicado (passa a acumular) */}
+            {pendente && (
+              <button title="Realizar" className="btn-hover" style={btn(C.greenDim,C.green)}
+                onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}>✓</button>
+            )}
+            {row.entries.length===1 && (
+              <button className="btn-hover" style={btn(C.blueDim,C.blue)}
+                onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}}>✎</button>
+            )}
+            <button className="btn-hover" style={btn(C.redDim,C.red)}
+              onClick={()=>onDelete(row.entries.map(x=>x.id))}>✕</button>
+          </div>
         )}
       </div>
     </div>
@@ -876,11 +913,12 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
 
   const totalAcum = rows.reduce((s,r)=>s+r.acum,0);
   const totalMes  = entries.reduce((s,e)=>s+(e.actual!=null?e.actual:0),0);
-  const grid = "minmax(0,1fr) auto auto 30px";
+  const totalPlan = entries.reduce((s,e)=>s+(e.planned||0),0);
+  const grid = "minmax(0,1fr) minmax(120px,40%)";
 
   return (
     <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginBottom:14}}>
-      {/* Cabeçalho com total acumulado e aporte do mês */}
+      {/* Cabeçalho: realizado do mês em destaque, planejado embaixo (igual Receitas/Despesas) */}
       <div style={{background:`${C.cyan}0d`,padding:"14px 16px",borderBottom:`1px solid ${C.border}`,
         display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <div style={{display:"flex",alignItems:"center",gap:8}}>
@@ -888,8 +926,8 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
           <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
         </div>
         <div style={{textAlign:"right"}}>
-          <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalAcum)}</div>
-          <div style={{fontSize:12,color:C.textDim}}>em {monthLabel} <span style={{fontWeight:700}}>+{fmt(totalMes)}</span></div>
+          <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalMes)}</div>
+          <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{fontWeight:700}}>{fmt(totalPlan)}</span></div>
         </div>
       </div>
 
@@ -902,21 +940,21 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
         </div>
       ) : (<>
         {/* Cabeçalho das colunas */}
-        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"9px 14px",background:"#05080f",
+        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"9px 12px",background:"#05080f",
           fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6}}>
-          <span>TIPO</span><span style={{textAlign:"right"}}>NO MÊS</span>
-          <span style={{textAlign:"right"}}>ACUMULADO</span><span/>
+          <span>ITEM</span><span style={{paddingLeft:6}}>REALIZADO</span>
         </div>
         {rows.map((r,i)=>(
           <ReservaRow key={r.key} row={r} last={i===rows.length-1} onUpdate={onUpdate} onDelete={onDelete}/>
         ))}
-        {/* Total */}
-        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"10px 14px",
+        {/* Total: realizado do mês e acumulado geral */}
+        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"10px 12px",
           background:`${C.cyan}0a`,borderTop:`1px solid ${C.border}`,alignItems:"center"}}>
-          <span style={{fontSize:12,color:C.textMid,fontWeight:800}}>TOTAL</span>
-          <span style={{textAlign:"right",fontSize:13,fontWeight:800,color:C.cyan,whiteSpace:"nowrap"}}>+{fmt(totalMes)}</span>
-          <span style={{textAlign:"right",fontSize:15,fontWeight:900,color:C.cyan,whiteSpace:"nowrap"}}>{fmt(totalAcum)}</span>
-          <span/>
+          <div>
+            <div style={{fontSize:12,color:C.textMid,fontWeight:800}}>TOTAL</div>
+            <div style={{fontSize:11,color:C.cyan,fontWeight:700}}>acum. {fmt(totalAcum)}</div>
+          </div>
+          <span style={{paddingLeft:6,fontSize:14,fontWeight:900,color:C.cyan}}>{fmt(totalMes)}</span>
         </div>
       </>)}
     </div>
@@ -1012,7 +1050,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         recentCats={recentCats}/>
 
       <BalanceHero planned={stats.planned} actual={stats.actual}
-        cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}/>
+        cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}
+        reserveAcum={reserveAcum}/>
 
       {/* Control card */}
       <div style={{...glassCard(alertColor,{marginBottom:18})}}>
