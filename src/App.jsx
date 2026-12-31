@@ -1380,21 +1380,39 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
 }
 
 // ─── Annual View ──────────────────────────────────────────────────────────────
-function AnnualView({ yearData, year }) {
+// allData: todos os anos (para o Saldo em Conta e o Planejado acum. cruzarem a virada do ano)
+function AnnualView({ yearData, year, allData }) {
   const isMobile = useIsMobile();
-  let cumP=0, cumA=0;
+  const [showResumo,setShowResumo] = useState(false);   // Resumo Mensal começa fechado
+
   const rows = MONTHS.map((m,i)=>{
     const s=calcMonthForDisplay(yearData.months[i]||emptyMonth(), year, i);
-    cumP+=s.planned; cumA+=s.actual;
-    return {...s,m,i,cumP,cumA};
+    return {...s,m,i};
   });
-  const totalPR=rows.reduce((s,r)=>s+r.tPR,0), totalPE=rows.reduce((s,r)=>s+r.tPE,0);
-  const totalPV=rows.reduce((s,r)=>s+(r.tPV||0),0);   // reservas planejadas no ano
-  // Realizado acumulado só até mês atual
-  const totalAR=rows.reduce((s,r)=>s+r.tAR,0), totalAE=rows.reduce((s,r)=>s+r.tAE,0);
-  const annPlan=totalPR-totalPE, annAct=totalAR-totalAE, annDev=annAct-annPlan;
-  const areaData=rows.map(r=>({name:r.m,"Acum. Plan.":Math.round(r.cumP),"Acum. Real.":Math.round(r.cumA)}));
-  const barData =rows.map(r=>({name:r.m,Planejado:r.planned,Realizado:r.actual}));
+
+  // ── Totais do ano: realizado até agora × planejado ──
+  // "Período" = meses já iniciados (passados + corrente). Ano passado: os 12; ano futuro: nenhum.
+  const isPast = i => !isFutureMonth(year,i);
+  const sum = (fn, filter=()=>true) => rows.filter(r=>filter(r.i)).reduce((s,r)=>s+(fn(r)||0),0);
+  const metrics = [
+    // goodIfAbove: receita e reserva são boas acima do plano; despesa é boa abaixo
+    { key:"rec", label:"Receitas", ico:"💰", color:C.green, goodIfAbove:true,
+      real:sum(r=>r.tAR), planAno:sum(r=>r.tPR), planPeriodo:sum(r=>r.tPR,isPast) },
+    { key:"desp", label:"Despesas", ico:"💸", color:C.red, goodIfAbove:false,
+      real:sum(r=>r.tAE), planAno:sum(r=>r.tPE), planPeriodo:sum(r=>r.tPE,isPast) },
+    { key:"res", label:"Reservas", ico:"🏦", color:C.cyan, goodIfAbove:true,
+      real:sum(r=>r.tAV), planAno:sum(r=>r.tPV), planPeriodo:sum(r=>r.tPV,isPast) },
+  ];
+
+  // ── Gráfico Saldo Acumulado ──
+  // Acum. Plan. = Planejado acum. de cada mês (igual ao card "Saldo em Conta")
+  // Acum. Real. = Saldo em Conta de cada mês; meses futuros ficam vazios (null)
+  const areaData = rows.map(r=>{
+    const c = calcCumulativeAll(allData, year, r.i);
+    return { name:r.m,
+      "Acum. Plan.": Math.round(c.cumPlanned),
+      "Acum. Real.": isFutureMonth(year,r.i) ? null : Math.round(c.cumActual) };
+  });
 
   // ── Acumulado de categorias do cartão de crédito ──
   const ccByCategory={};
@@ -1413,36 +1431,52 @@ function AnnualView({ yearData, year }) {
 
   return (
     <div className="fade-up">
-      <div className="annual-hero-grid" style={{display:"flex",gap:16,marginBottom:22,flexWrap:"wrap"}}>
-        {/* Realizado primeiro, em verde */}
-        <div style={{...glassCard(C.green,{flex:1,minWidth:0})}}>
-          <div style={{position:"absolute",top:-50,right:-50,width:180,height:180,borderRadius:"50%",
-            background:`radial-gradient(circle,${C.green}18,transparent 70%)`,pointerEvents:"none"}}/>
-          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
-            <div style={{width:36,height:36,borderRadius:11,background:`${C.green}25`,
-              display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>📈</div>
-            <span style={{fontSize:12,color:C.green,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>Saldo Anual Realizado</span>
-          </div>
-          <div style={{fontSize:40,fontWeight:900,lineHeight:1,marginBottom:10,
-            color:annAct>=0?C.green:C.red,textShadow:`0 0 28px ${annAct>=0?C.green:C.red}55`}}>{fmt(annAct)}</div>
-          <div style={{fontSize:14,color:C.textMid,fontWeight:600}}>
-            Desvio: {annDev>=0?"▲":"▼"} {fmt(Math.abs(annDev))}
-          </div>
+      {/* ── Bloco único: Receitas, Despesas e Reservas (realizado × planejado) ── */}
+      <div style={{...glassCard(C.green,{marginBottom:22})}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
+          <div style={{width:36,height:36,borderRadius:11,background:`${C.green}25`,
+            display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>📈</div>
+          <span style={{fontSize:12,color:C.green,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>
+            Realizado no ano · {year}
+          </span>
         </div>
-        {/* Planejado segundo, em cinza */}
-        <div style={{...glassCard(C.textDim,{flex:1,minWidth:0})}}>
-          <div style={{position:"absolute",top:-50,right:-50,width:180,height:180,borderRadius:"50%",
-            background:`radial-gradient(circle,${C.textDim}10,transparent 70%)`,pointerEvents:"none"}}/>
-          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
-            <div style={{width:36,height:36,borderRadius:11,background:`${C.textDim}20`,
-              display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>🗓️</div>
-            <span style={{fontSize:12,color:C.textDim,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>Saldo Anual Planejado</span>
-          </div>
-          <div style={{fontSize:40,fontWeight:900,lineHeight:1,marginBottom:10,
-            color:C.textDim}}>{fmt(annPlan)}</div>
-          <div style={{fontSize:14,color:C.textFaint,fontWeight:600}}>
-            💰 {fmt(totalPR)}   🏦 {fmt(totalPV)}   💸 {fmt(totalPE)}
-          </div>
+        {/* 3 colunas no computador, empilhado no celular */}
+        <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(3,minmax(0,1fr))",gap:isMobile?0:16}}>
+          {metrics.map((m,idx)=>{
+            const pctAno = m.planAno>0 ? (m.real/m.planAno)*100 : 0;          // % atingido do ano
+            // Dentro do plano para o período até agora?
+            const semPlano = m.planPeriodo<=0;
+            const ok = semPlano || (m.goodIfAbove ? m.real>=m.planPeriodo : m.real<=m.planPeriodo);
+            return (
+              <div key={m.key} style={{
+                padding:isMobile?"14px 0":"4px 0",
+                borderTop:isMobile&&idx>0?`1px solid ${C.border}`:"none",
+                borderLeft:!isMobile&&idx>0?`1px solid ${C.border}`:"none",
+                paddingLeft:!isMobile&&idx>0?16:0}}>
+                <div style={{fontSize:12,color:C.textDim,fontWeight:800,letterSpacing:0.8,marginBottom:6}}>
+                  {m.ico} {m.label.toUpperCase()}
+                </div>
+                {/* Realizado até agora em destaque */}
+                <div className="card-value" style={{fontSize:30,fontWeight:900,lineHeight:1.1,color:m.color,
+                  textShadow:`0 0 20px ${m.color}44`}}>{fmt(m.real)}</div>
+                {/* Planejado no ano + % atingido + sinal do período */}
+                <div style={{fontSize:13,color:C.textMid,fontWeight:600,marginTop:8,display:"flex",
+                  alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                  <span>Planejado ano: <span style={{color:C.textDim,fontWeight:800}}>{fmt(m.planAno)}</span></span>
+                  <span style={{color:ok?C.green:C.red,fontWeight:800,whiteSpace:"nowrap"}}
+                    title={`Planejado até agora: ${fmt(m.planPeriodo)}`}>
+                    ({pctAno.toFixed(0)}%) {semPlano ? "➖" : ok ? "✅" : "⚠️"}
+                  </span>
+                </div>
+                {/* Referência do período, para entender o sinal */}
+                {!semPlano && (
+                  <div style={{fontSize:11,color:C.textFaint,marginTop:3}}>
+                    plan. até agora {fmt(m.planPeriodo)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -1466,29 +1500,42 @@ function AnnualView({ yearData, year }) {
               <XAxis dataKey="name" tick={isMobile?false:{fill:C.textDim,fontSize:12}} axisLine={false} tickLine={false}/>
               <YAxis tick={{fill:C.textDim,fontSize:11}} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
               <ReferenceLine y={0} stroke={C.border} strokeDasharray="3 3"/>
-              <Tooltip formatter={v=>fmt(v)} contentStyle={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,fontSize:13}}/>
+              {/* Tooltip ignora meses futuros sem "Acum. Real." */}
+              <Tooltip formatter={v=>v==null?"—":fmt(v)} contentStyle={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,fontSize:13}}/>
               <Legend iconType="circle" wrapperStyle={{fontSize:12,color:C.textMid}}/>
               <Area type="monotone" dataKey="Acum. Plan." stroke={C.blue} fill="url(#gP)" strokeWidth={2} strokeDasharray="5 5" dot={false}/>
-              <Area type="monotone" dataKey="Acum. Real." stroke={C.purple} fill="url(#gA)" strokeWidth={2} dot={{r:3,fill:C.purple}}/>
+              {/* connectNulls=false: a linha termina no mês corrente */}
+              <Area type="monotone" dataKey="Acum. Real." stroke={C.purple} fill="url(#gA)" strokeWidth={2}
+                dot={{r:3,fill:C.purple}} connectNulls={false}/>
             </AreaChart>
           </ResponsiveContainer>
         </div>
       </div>
 
+      {/* ── Resumo Mensal: fechado por padrão, abre com "Ver mais" ── */}
       <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
-        <div style={{padding:"14px 20px",borderBottom:`1px solid ${C.border}`,
-          display:"flex",alignItems:"center",gap:8}}>
-          <span style={{fontSize:20}}>📋</span>
-          <span style={{fontSize:12,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>
-            Resumo Mensal
-          </span>
+        <div style={{padding:"14px 16px",borderBottom:showResumo?`1px solid ${C.border}`:"none",
+          display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:20}}>📋</span>
+            <span style={{fontSize:12,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>
+              Resumo Mensal
+            </span>
+          </div>
+          <button onClick={()=>setShowResumo(s=>!s)} className="btn-hover"
+            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
+            color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
+            display:"flex",alignItems:"center",gap:5}}>
+            {showResumo?"▲ Recolher":"▼ Ver mais"}
+          </button>
         </div>
-        <div style={{overflowX:"auto"}}>
-          <table style={{width:"100%",borderCollapse:"collapse",minWidth:400}}>
+        {showResumo && (
+          // Tabela sem largura mínima: cabe na tela do celular (nome do mês abreviado)
+          <table style={{width:"100%",borderCollapse:"collapse",tableLayout:"auto"}}>
             <thead>
               <tr style={{background:"#05080f"}}>
                 {["📅 Mês","Saldo Real.","💸 Gastos"].map(h=>(
-                  <th key={h} style={{padding:"11px 14px",textAlign:"left",fontSize:11,
+                  <th key={h} style={{padding:isMobile?"10px 10px":"11px 14px",textAlign:"left",fontSize:11,
                     color:C.textDim,fontWeight:700,letterSpacing:0.6,whiteSpace:"nowrap"}}>{h}</th>
                 ))}
               </tr>
@@ -1496,15 +1543,19 @@ function AnnualView({ yearData, year }) {
             <tbody>
               {rows.map((r,i)=>{
                 const isFuture = isFutureMonth(year, i);
-                const colVal  = isFuture ? C.textFaint : (r.actual>=0  ? C.green : C.red);
+                // Saldo Real. = Receitas realizadas − Despesas realizadas (sem reservas)
+                const saldoReal = r.tAR - r.tAE;
+                const colVal  = isFuture ? C.textFaint : (saldoReal>=0 ? C.green : C.red);
+                const pad = isMobile?"11px 10px":"12px 14px";
                 return (
                   <tr key={i} className="row-hover" style={{borderBottom:`1px solid ${C.border}1a`,
                     opacity: isFuture ? 0.55 : 1}}>
-                    <td style={{padding:"12px 14px",color:isFuture?C.textDim:C.text,fontWeight:700,fontSize:14}}>
-                      {MONTHS_FULL[i]}{isFuture && <span style={{fontSize:10,color:C.textFaint,marginLeft:6}}>planejado</span>}
+                    <td style={{padding:pad,color:isFuture?C.textDim:C.text,fontWeight:700,fontSize:14,whiteSpace:"nowrap"}}>
+                      {isMobile?MONTHS[i]:MONTHS_FULL[i]}
+                      {isFuture && <span style={{fontSize:10,color:C.textFaint,marginLeft:6}}>planejado</span>}
                     </td>
-                    <td style={{padding:"12px 14px",fontSize:14,fontWeight:700,color:colVal}}>{fmt(r.actual)}</td>
-                    <td style={{padding:"12px 14px"}}>
+                    <td style={{padding:pad,fontSize:14,fontWeight:700,color:colVal,whiteSpace:"nowrap"}}>{fmt(saldoReal)}</td>
+                    <td style={{padding:pad}}>
                       {isFuture
                         ? <span style={{color:C.textFaint,fontSize:12}}>—</span>
                         : r.tPE>0
@@ -1515,9 +1566,8 @@ function AnnualView({ yearData, year }) {
                 );
               })}
             </tbody>
-
           </table>
-        </div>
+        )}
       </div>
 
       {/* ── Acumulado por Categoria — Cartão de Crédito ── */}
@@ -1826,7 +1876,7 @@ useEffect(() => {
                   </span>
                 </div>
               </div>
-              <AnnualView yearData={yd} year={year}/>
+              <AnnualView yearData={yd} year={year} allData={data}/>
             </>
           )}
         </div>
