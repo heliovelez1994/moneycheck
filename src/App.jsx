@@ -3,6 +3,7 @@ import {
   BarChart, Bar, AreaChart, Area,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine
 } from "recharts";
+import { createPortal } from "react-dom";   // folha de ações por cima da tela inteira
 import { supabase } from "./supabaseClient";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -583,12 +584,125 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   );
 }
 
+// ─── Repetir lançamento (switch + modo + quantos meses) ───────────────────────
+// Usado no formulário de novo lançamento e no Cartão de Crédito.
+// Repete só dentro do ano aberto (até dezembro), como antes.
+function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, monthIdx, subtitle, bg=C.surface }) {
+  const remainingMonths = 11 - monthIdx;
+  const segBg = bg===C.surface ? C.card : C.surface;   // fundo do segmentado contrasta com o da caixa
+  return (
+    <div style={{background:bg,borderRadius:12,padding:"12px 14px"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:repeat?14:0}}>
+        <div>
+          <div style={{fontSize:16,color:C.text,display:"flex",alignItems:"center",gap:8}}>
+            <Ico name="repeat" size={16} color={C.purple}/> Repetir lançamento
+          </div>
+          <div style={{fontSize:13,color:C.textDim,marginTop:2}}>{subtitle}</div>
+        </div>
+        {/* Switch verde no padrão do iOS */}
+        <div onClick={()=>setRepeat(r=>!r)}
+          style={{width:51,height:31,borderRadius:99,cursor:"pointer",
+            background:repeat?C.green:"#39393d",transition:"background .2s",position:"relative",flexShrink:0}}>
+          <div style={{position:"absolute",top:2,left:repeat?22:2,width:27,height:27,
+            borderRadius:99,background:"white",transition:"left .2s",boxShadow:"0 2px 4px #0006"}}/>
+        </div>
+      </div>
+
+      {repeat && (
+        <div style={{display:"flex",gap:12,flexDirection:"column"}} className="fade-up">
+          {/* Modo: N meses ou todos (controle segmentado) */}
+          <div style={{display:"flex",background:segBg,borderRadius:9,padding:2}}>
+            {[{val:"months",label:"Próximos meses"},{val:"forever",label:"Todos os meses restantes"}].map(opt=>(
+              <button key={opt.val} onClick={()=>setMode(opt.val)}
+                style={{flex:1,border:"none",cursor:"pointer",borderRadius:7,padding:"7px 8px",fontFamily:"inherit",
+                  fontSize:13,fontWeight:mode===opt.val?600:400,
+                  background:mode===opt.val?"#636366":"transparent",color:C.text}}>
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {mode==="months" && remainingMonths>0 && (
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              <label style={{fontSize:13,color:C.textDim}}>Quantos meses</label>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                {[1,2,3,4,5,6].filter(n=>n<=remainingMonths).map(n=>(
+                  <div key={n} onClick={()=>setCount(n)} className="num"
+                    style={{width:36,height:36,borderRadius:18,cursor:"pointer",
+                      display:"flex",alignItems:"center",justifyContent:"center",
+                      fontSize:15,fontWeight:600,transition:"all .15s",
+                      background:count===n?C.blue:segBg,color:count===n?"#fff":C.textMid}}>
+                    {n}
+                  </div>
+                ))}
+                {remainingMonths>6 && (
+                  <input type="number" value={count}
+                    onChange={e=>setCount(Math.min(parseInt(e.target.value)||1,remainingMonths))}
+                    style={inp({width:64,padding:"6px 10px",fontSize:15,background:segBg})}
+                    min={1} max={remainingMonths}/>
+                )}
+              </div>
+              <div style={{fontSize:13,color:C.textDim}}>
+                Será adicionado em: {MONTHS.slice(monthIdx+1,monthIdx+1+count).join(", ")||"—"}
+              </div>
+            </div>
+          )}
+
+          {mode==="forever" && remainingMonths>0 && (
+            <div style={{fontSize:13,color:C.textDim}}>
+              Será adicionado em todos os meses: {MONTHS.slice(monthIdx+1).join(", ")}
+            </div>
+          )}
+
+          {remainingMonths===0 && (
+            <div style={{fontSize:13,color:C.textDim}}>Dezembro é o último mês — sem meses seguintes para repetir.</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Folha de ações (estilo "action sheet" do iOS) ────────────────────────────
+// Pergunta se apaga só este lançamento recorrente ou também os dos meses futuros.
+function DeleteSheet({ name, onOne, onSeries, onCancel }) {
+  const btn = {width:"100%",background:"none",border:"none",padding:"16px",fontSize:18,fontFamily:"inherit",cursor:"pointer"};
+  // Renderiza no <body> para ficar fixa na tela (fora dos blocos com animação)
+  return createPortal(
+    <div onClick={onCancel} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:500,fontFamily:FONT,
+      display:"flex",alignItems:"flex-end",justifyContent:"center",padding:"0 8px 10px"}}>
+      <div onClick={e=>e.stopPropagation()} className="fade-up" style={{width:"100%",maxWidth:480}}>
+        <div style={{background:"#2c2c2eF5",backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",borderRadius:14,overflow:"hidden",marginBottom:8}}>
+          <div style={{padding:"14px 16px",textAlign:"center",fontSize:13,color:C.textDim,borderBottom:`0.5px solid ${C.border}`}}>
+            “{name}” é um lançamento recorrente.
+          </div>
+          <button className="btn-hover" onClick={onOne} style={{...btn,color:C.red,borderBottom:`0.5px solid ${C.border}`}}>
+            Apagar só este lançamento
+          </button>
+          <button className="btn-hover" onClick={onSeries} style={{...btn,color:C.red}}>
+            Apagar este e os dos próximos meses
+          </button>
+        </div>
+        <div style={{background:"#2c2c2e",borderRadius:14,overflow:"hidden"}}>
+          <button className="btn-hover" onClick={onCancel} style={{...btn,color:C.blue,fontWeight:600}}>Cancelar</button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 // ─── Credit Card Widget ───────────────────────────────────────────────────────
 // nextMonthData: dados do mês em que a fatura cai (em dezembro, é janeiro do ano seguinte)
 // nextLabel:     rótulo desse mês, ex. "Jan/27"
 // onSyncCC:      grava o mês atual e o mês da fatura de uma vez (mesmo se forem anos diferentes)
 // recentCats:    categorias usadas recentemente (todos os meses), para a lista de sugestões
-function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recentCats=[] }) {
+// year/monthIdx: mês aberto · onAddCharge(targets, gasto): grava o gasto nos meses indicados
+function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recentCats=[], year, monthIdx, onAddCharge }) {
+  // Repetir o gasto nos próximos meses (mesma lógica do formulário de lançamentos)
+  const [repeat,setRepeat]           = useState(false);
+  const [repeatMode,setRepeatMode]   = useState("months");
+  const [repeatCount,setRepeatCount] = useState(3);
   const [newCharge,setNewCharge] = useState("");
   const [newCat,setNewCat]       = useState("");
   const [showSug,setShowSug]     = useState(false); // lista de categorias aberta?
@@ -655,10 +769,17 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
     const v=parseFloat(newCharge);
     if(!v||v<=0) return;
     const cat = newCat.trim()||"Sem categoria";
-    // Adiciona o novo gasto e reagrupa: se a tag já existe no mês, soma na mesma linha
-    const newCharges=mergeCharges([...charges,{id:uid(),value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat}]);
-    syncDespesas(newCharges,null);
-    setNewCharge(""); setNewCat("");
+    const charge = {value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat};
+    // Meses que recebem o gasto: o atual e, se "Repetir" estiver ligado, os próximos (até dezembro)
+    const targets=[{y:year,m:monthIdx}];
+    if(repeat){
+      const max = repeatMode==="forever" ? 11 : Math.min(monthIdx+repeatCount, 11);
+      for(let m=monthIdx+1; m<=max; m++) targets.push({y:year,m});
+    }
+    // Em cada mês o gasto é somado na categoria (mesma tag = mesma linha) e
+    // o total da fatura do mês seguinte é atualizado
+    onAddCharge(targets, charge);
+    setNewCharge(""); setNewCat(""); setRepeat(false); setRepeatCount(3);
   };
 
   const removeCharge = (cid) => {
@@ -773,6 +894,13 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
           whiteSpace:"nowrap",flexShrink:0}}>
           <Ico name="plus" size={16} color="#fff" stroke={2.4}/> Add
         </button>
+      </div>
+
+      {/* Repetir o gasto no cartão dos próximos meses */}
+      <div style={{marginBottom:14}}>
+        <RepeatControl repeat={repeat} setRepeat={setRepeat} mode={repeatMode} setMode={setRepeatMode}
+          count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}
+          subtitle="Lançar este gasto no cartão dos próximos meses"/>
       </div>
 
       {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
@@ -1024,7 +1152,9 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
 
 // ─── Month Panel ──────────────────────────────────────────────────────────────
 function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear,
-                      nextMonthData, nextLabel, onSyncCC, recentCats, reserveAcum }) {
+                      nextMonthData, nextLabel, onSyncCC, recentCats, reserveAcum, onAddCharge, onDeleteSeries }) {
+  // Exclusão pendente de um lançamento recorrente: {type, ids, list}
+  const [delReq,setDelReq] = useState(null);
   const isMobile = useIsMobile();
   const [desc,setDesc]       = useState("");
   const [val,setVal]         = useState("");
@@ -1046,8 +1176,11 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
     // Cria o lançamento para o mês m.
     // Todos os tipos (inclusive Reserva) entram só como PLANEJADOS (actual:null).
     // A reserva só acumula quando for realizada (botão ✓ ou ✎ no bloco Reservas).
+    // seriesId: liga todas as cópias de um lançamento repetido (para apagar a recorrência)
+    const seriesId = repeat ? uid() : undefined;
     const mkEntry = (m) => ({
       id:uid(), desc:desc.trim(), planned:v, recurrent:repeat, actual:null,
+      ...(seriesId ? {seriesId} : {}),
     });
 
     // Coloca o lançamento no mês; reservas do mesmo tipo são somadas numa linha só
@@ -1090,6 +1223,14 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
     onUpdateMonth({...monthData,[k]:(monthData[k]||[]).filter(e=>!ids.includes(e.id))});
   };
 
+  // Ao excluir: se for recorrente, pergunta (só este / este e os próximos); senão apaga direto
+  const requestDelete=(type,id)=>{
+    const ids=Array.isArray(id)?id:[id];
+    const list=(monthData[KEY[type]]||[]).filter(e=>ids.includes(e.id));
+    if(list.some(e=>e.recurrent)) setDelReq({type,ids,list});
+    else delEntry(type,ids);
+  };
+
   // Sugestões de tipo de reserva: padrão + tipos já usados
   const reservaTypes = [...new Set([...CATS.reserva, ...Object.values(reserveAcum||{}).map(r=>r.name)])];
   const typeLabel = {receita:"esta receita", despesa:"esta despesa", reserva:"esta reserva"}[addType];
@@ -1102,7 +1243,15 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
   return (
     <div className="fade-up">
       {/* Credit Card Widget - always at the top */}
-      <CreditCardWidget monthData={monthData}
+      {/* Folha de ações para excluir lançamento recorrente */}
+      {delReq && (
+        <DeleteSheet name={delReq.list[0]?.desc||""}
+          onOne={()=>{ delEntry(delReq.type,delReq.ids); setDelReq(null); }}
+          onSeries={()=>{ onDeleteSeries(delReq.type,delReq.list,year,monthIdx); setDelReq(null); }}
+          onCancel={()=>setDelReq(null)}/>
+      )}
+
+      <CreditCardWidget monthData={monthData} year={year} monthIdx={monthIdx} onAddCharge={onAddCharge}
         nextMonthData={nextMonthData} nextLabel={nextLabel} onSyncCC={onSyncCC}
         recentCats={recentCats}/>
 
@@ -1190,84 +1339,10 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
           </div>
 
           {/* Repetir: linha com chave (switch) do iOS */}
-          <div style={{background:C.surface,borderRadius:12,padding:"12px 14px",marginBottom:16}}>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:repeat?14:0}}>
-              <div>
-                <div style={{fontSize:16,color:C.text,display:"flex",alignItems:"center",gap:8}}>
-                  <Ico name="repeat" size={16} color={C.purple}/> Repetir lançamento
-                </div>
-                <div style={{fontSize:13,color:C.textDim,marginTop:2}}>
-                  Propagar {typeLabel} para os próximos meses
-                </div>
-              </div>
-              {/* Switch verde no padrão do iOS */}
-              <div onClick={()=>setRepeat(r=>!r)}
-                style={{width:51,height:31,borderRadius:99,cursor:"pointer",
-                  background:repeat?C.green:"#39393d",transition:"background .2s",
-                  position:"relative",flexShrink:0}}>
-                <div style={{position:"absolute",top:2,left:repeat?22:2,width:27,height:27,
-                  borderRadius:99,background:"white",transition:"left .2s",
-                  boxShadow:"0 2px 4px #0006"}}/>
-              </div>
-            </div>
-
-            {repeat && (
-              <div style={{display:"flex",gap:12,flexDirection:"column"}} className="fade-up">
-                {/* Modo: N meses ou todos (controle segmentado) */}
-                <div style={{display:"flex",background:C.card,borderRadius:9,padding:2}}>
-                  {[
-                    {val:"months", label:"Próximos meses"},
-                    {val:"forever",label:"Todos os meses restantes"},
-                  ].map(opt=>(
-                    <button key={opt.val} onClick={()=>setRepeatMode(opt.val)}
-                      style={{flex:1,border:"none",cursor:"pointer",borderRadius:7,padding:"7px 8px",fontFamily:"inherit",
-                        fontSize:13,fontWeight:repeatMode===opt.val?600:400,
-                        background:repeatMode===opt.val?"#636366":"transparent",color:C.text}}>
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                {repeatMode==="months" && (
-                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
-                    <label style={{fontSize:13,color:C.textDim}}>Quantos meses</label>
-                    <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                      {[1,2,3,4,5,6].filter(n=>n<=remainingMonths).map(n=>(
-                        <div key={n} onClick={()=>setRepeatCount(n)} className="num"
-                          style={{width:36,height:36,borderRadius:18,cursor:"pointer",
-                            display:"flex",alignItems:"center",justifyContent:"center",
-                            fontSize:15,fontWeight:600,transition:"all .15s",
-                            background:repeatCount===n?C.blue:C.card,
-                            color:repeatCount===n?"#fff":C.textMid}}>
-                          {n}
-                        </div>
-                      ))}
-                      {remainingMonths>6 && (
-                        <input type="number" value={repeatCount}
-                          onChange={e=>setRepeatCount(Math.min(parseInt(e.target.value)||1,remainingMonths))}
-                          style={inp({width:64,padding:"6px 10px",fontSize:15,background:C.card})}
-                          min={1} max={remainingMonths}/>
-                      )}
-                    </div>
-                    <div style={{fontSize:13,color:C.textDim}}>
-                      Será adicionado em: {MONTHS.slice(monthIdx+1,monthIdx+1+repeatCount).join(", ")||"—"}
-                    </div>
-                  </div>
-                )}
-
-                {repeatMode==="forever" && remainingMonths>0 && (
-                  <div style={{fontSize:13,color:C.textDim}}>
-                    Será adicionado em todos os meses: {MONTHS.slice(monthIdx+1).join(", ")}
-                  </div>
-                )}
-
-                {remainingMonths===0 && (
-                  <div style={{fontSize:13,color:C.textDim}}>
-                    Dezembro é o último mês — sem meses seguintes para repetir.
-                  </div>
-                )}
-              </div>
-            )}
+          <div style={{marginBottom:16}}>
+            <RepeatControl repeat={repeat} setRepeat={setRepeat} mode={repeatMode} setMode={setRepeatMode}
+              count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}
+              subtitle={`Propagar ${typeLabel} para os próximos meses`}/>
           </div>
 
           {/* Ação principal: botão azul preenchido de largura total */}
@@ -1312,7 +1387,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                 {items.map(entry=>(
                   <EntryRow key={entry.id} entry={entry} type={type}
                     onUpdate={(id,ch)=>updEntry(type,id,ch)}
-                    onDelete={id=>delEntry(type,id)}/>
+                    onDelete={id=>requestDelete(type,id)}/>
                 ))}
               </tbody>
             </table>}
@@ -1323,7 +1398,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
       {/* Reservas: abaixo de Receitas/Despesas, com saldo acumulado por tipo */}
       <ReservaBlock monthData={monthData} reserveAcum={reserveAcum} monthLabel={MONTHS[monthIdx]}
         onUpdate={(id,ch)=>updEntry("reserva",id,ch)}
-        onDelete={ids=>delEntry("reserva",ids)}/>
+        onDelete={ids=>requestDelete("reserva",ids)}/>
 
     </div>
   );
@@ -1646,6 +1721,67 @@ useEffect(() => {
     });
   },[]);
 
+  // Grava um gasto do cartão em vários meses de uma vez.
+  // Em cada mês: soma na categoria (mergeCharges) e garante a linha "Cartão de Crédito";
+  // no mês da fatura (mês seguinte, virando o ano em dez): só atualiza o total (ccTotal),
+  // sem mexer no realizado — que continua sendo confirmado no lápis.
+  const addCCCharge = useCallback((targets, charge)=>{
+    setData(prev=>{
+      let next={...prev};
+      const getMd=(y,m)=>({...emptyMonth(),...(next[y]?.months?.[m]||{})});
+      const setMd=(y,m,md)=>{ const base=next[y]||emptyYear(); next={...next,[y]:{...base,months:{...base.months,[m]:md}}}; };
+      targets.forEach(({y,m})=>{
+        const md=getMd(y,m);
+        const charges=mergeCharges([...(md.ccCharges||[]),{...charge,id:uid()}]);
+        const total=charges.reduce((s,c)=>s+c.value,0);
+        const desp=[...(md.despesas||[])];
+        if(!desp.some(e=>e.desc==="Cartão de Crédito"))
+          desp.push({id:uid(),desc:"Cartão de Crédito",planned:0,actual:null,recurrent:false});
+        setMd(y,m,{...md,ccCharges:charges,despesas:desp});
+        const ny=m===11?y+1:y, nm=(m+1)%12;
+        const nmd=getMd(ny,nm);
+        const nd=[...(nmd.despesas||[])];
+        const i=nd.findIndex(e=>e.desc==="Cartão de Crédito");
+        if(i>=0) nd[i]={...nd[i],ccTotal:total};
+        else nd.push({id:uid(),desc:"Cartão de Crédito",planned:0,actual:null,ccTotal:total,recurrent:false});
+        setMd(ny,nm,{...nmd,despesas:nd});
+      });
+      return next;
+    });
+  },[]);
+
+  // Apaga um lançamento recorrente e as cópias dele nos meses seguintes.
+  // Cópias: mesmo seriesId (lançamentos novos) ou, nos antigos sem seriesId,
+  // mesmo nome + marcado como recorrente no mesmo ano.
+  // Cópias futuras que já foram REALIZADAS são mantidas (para não perder o histórico).
+  const deleteSeries = useCallback((type, list, y0, m0)=>{
+    const k=KEY[type];
+    const ids=new Set(list.map(e=>e.id));
+    const sids=new Set(list.map(e=>e.seriesId).filter(Boolean));
+    const names=new Set(list.filter(e=>e.recurrent).map(e=>normCat(e.desc)));
+    setData(prev=>{
+      const next={...prev};
+      Object.keys(prev).map(Number).filter(y=>Number.isFinite(y)&&y>=y0).forEach(y=>{
+        const base=next[y]; if(!base?.months) return;
+        const months={...base.months};
+        for(let m=0;m<12;m++){
+          if(y===y0 && m<m0) continue;
+          const md=months[m]; if(!md||!md[k]) continue;
+          const filtered=md[k].filter(e=>{
+            if(y===y0 && m===m0) return !ids.has(e.id);                              // mês aberto: apaga os escolhidos
+            // Com seriesId: só as cópias da mesma série; sem (dados antigos): mesmo nome recorrente no ano
+            const sameSeries = sids.size ? (!!e.seriesId && sids.has(e.seriesId))
+              : (y===y0 && e.recurrent && names.has(normCat(e.desc)));
+            return !(sameSeries && e.actual==null);                                 // futuros pendentes saem
+          });
+          if(filtered.length!==md[k].length) months[m]={...md,[k]:filtered};
+        }
+        next[y]={...base,months};
+      });
+      return next;
+    });
+  },[]);
+
   // Mês em que cai a fatura do cartão: o seguinte, virando o ano em dezembro
   const nextYear     = month===11 ? year+1 : year;
   const nextMonthIdx = (month+1)%12;
@@ -1772,6 +1908,8 @@ useEffect(() => {
                 nextLabel={nextLabel}
                 recentCats={recentCategories(data)}   // categorias recentes de todos os meses/anos
                 reserveAcum={reserveAcum}             // saldo acumulado de cada reserva
+                onAddCharge={addCCCharge}             // gasto do cartão (com ou sem repetição)
+                onDeleteSeries={deleteSeries}         // apagar recorrência nos meses futuros
                 onSyncCC={(cur,nxt)=>updMonths([
                   {y:year,     m:month,        md:cur},   // mês atual (gastos do cartão)
                   {y:nextYear, m:nextMonthIdx, md:nxt},   // mês da fatura (realizado/previsto)
