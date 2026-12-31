@@ -313,7 +313,7 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false, alwaysShow=
           boxShadow:`0 0 10px ${color}55`}}/>
       </div>
       <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
-        <span style={{fontSize:11,color:C.textFaint}}>{isReceita?"Realizado":"Gasto"}</span>
+        <span style={{fontSize:11,color:C.textFaint}}>Realizado</span>
         <span style={{fontSize:12,color,fontWeight:700}}>{valid ? `${rawPct.toFixed(0)}%` : "—"}</span>
       </div>
     </div>
@@ -670,7 +670,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
 
       {/* Header row */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",
-        marginBottom:collapsed?0:14,flexWrap:"wrap",gap:10}}>
+        marginBottom:14,flexWrap:"wrap",gap:10}}>
         <div style={{display:"flex",alignItems:"center",gap:10}}>
           <div style={{width:38,height:38,borderRadius:11,
             background:"linear-gradient(135deg,#3b82f633,#1e3a5f66)",
@@ -721,33 +721,10 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
               );
             })()}
           </div>
-          {/* Toggle collapse */}
-          <button onClick={()=>setCollapsed(c=>!c)} className="btn-hover"
-            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
-            color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
-            display:"flex",alignItems:"center",gap:5}}>
-            {collapsed?"▼ Ver gastos":"▲ Recolher"}
-          </button>
         </div>
       </div>
 
-      {!collapsed && (<>
-        {/* Progress */}
-        {planned>0&&(
-          <div style={{marginBottom:14}}>
-            <div style={{background:"#050a12",borderRadius:99,height:8,overflow:"hidden",marginBottom:5}}>
-              <div style={{width:`${pct}%`,
-                background:`linear-gradient(90deg,${barColor}77,${barColor})`,
-                height:"100%",borderRadius:99,transition:"width .5s ease",
-                boxShadow:`0 0 10px ${barColor}55`}}/>
-            </div>
-            <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}>
-              <span style={{color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} registrado{charges.length!==1?"s":""}</span>
-              <span style={{color:barColor,fontWeight:700}}>{pctRaw.toFixed(0)}% do previsto</span>
-            </div>
-          </div>
-        )}
-
+      {/* Novo gasto: sempre visível, acima do "Ver gastos" */}
         {/* Quick-add */}
         <div className="cc-quick-add" style={{display:"flex",gap:8,alignItems:"stretch",flexWrap:"wrap",marginBottom:12}}>
           {/* 1º campo (esquerda): Categoria, com lista de recentes ao tocar */}
@@ -800,6 +777,33 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
             <span style={{fontSize:15}}>＋</span> Add
           </button>
         </div>
+
+      {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
+      <div style={{marginBottom:collapsed?0:14}}>
+        <button onClick={()=>setCollapsed(c=>!c)} className="btn-hover"
+          style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
+          color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
+          display:"inline-flex",alignItems:"center",gap:5}}>
+          {collapsed?"▼ Ver gastos":"▲ Recolher"}
+        </button>
+      </div>
+
+      {!collapsed && (<>
+        {/* Progress */}
+        {planned>0&&(
+          <div style={{marginBottom:14}}>
+            <div style={{background:"#050a12",borderRadius:99,height:8,overflow:"hidden",marginBottom:5}}>
+              <div style={{width:`${pct}%`,
+                background:`linear-gradient(90deg,${barColor}77,${barColor})`,
+                height:"100%",borderRadius:99,transition:"width .5s ease",
+                boxShadow:`0 0 10px ${barColor}55`}}/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}>
+              <span style={{color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} registrado{charges.length!==1?"s":""}</span>
+              <span style={{color:barColor,fontWeight:700}}>{pctRaw.toFixed(0)}% do previsto</span>
+            </div>
+          </div>
+        )}
 
         {/* Charges list */}
         {charges.length>0&&(
@@ -1119,8 +1123,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
           </div>
           <StatusPill actual={stats.tAE} planned={stats.tPE} isReceita={false}/>
         </div>
-        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receitas realizadas" ico="💰" isReceita={true}/>
-        <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas realizadas" ico="💸" isReceita={false}/>
+        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receita" ico="💰" isReceita={true}/>
+        <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="💸" isReceita={false}/>
         {/* Saldo do mês (Receitas − Reservas − Despesas): realizado × planejado do mês */}
         <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="📅" isReceita={true} alwaysShow/>
       </div>
@@ -1863,4 +1867,3 @@ useEffect(() => {
     </>
   );
 }
-
