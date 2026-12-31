@@ -281,10 +281,13 @@ function StatusPill({ actual, planned, isReceita=false }) {
 }
 
 // ─── Progress bar ─────────────────────────────────────────────────────────────
-function ProgressBar({ actual, planned, label, ico, isReceita=false }) {
-  if (!planned) return null;
-  const pct = Math.min((actual/planned)*100,100);
-  const rawPct = (actual/planned)*100;
+// alwaysShow: mostra a barra mesmo com planejado zero (usado no Saldo do mês)
+function ProgressBar({ actual, planned, label, ico, isReceita=false, alwaysShow=false }) {
+  if (!planned && !alwaysShow) return null;
+  // % só faz sentido com planejado positivo; com planejado ≤ 0 a barra fica vazia e o % vira "—"
+  const valid  = planned>0;
+  const rawPct = valid ? (actual/planned)*100 : 0;
+  const pct    = Math.max(0, Math.min(rawPct,100));   // largura da barra entre 0% e 100%
   let color;
   if(isReceita){
     color = rawPct>=100?C.green:rawPct>=50?C.yellow:C.red;
@@ -311,7 +314,7 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false }) {
       </div>
       <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
         <span style={{fontSize:11,color:C.textFaint}}>{isReceita?"Realizado":"Gasto"}</span>
-        <span style={{fontSize:12,color,fontWeight:700}}>{rawPct.toFixed(0)}%</span>
+        <span style={{fontSize:12,color,fontWeight:700}}>{valid ? `${rawPct.toFixed(0)}%` : "—"}</span>
       </div>
     </div>
   );
@@ -428,10 +431,6 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
         )}
       </Card>
 
-      {/* 2º: Mês — saldo realizado do mês em destaque; embaixo o planejado do mês */}
-      <Card title={`Saldo · ${monthLabel}`} ico="📅" accent={C.blue}
-        caption="SALDO DO MÊS" mainVal={actual}
-        subLabel="Planejado mês" subVal={planned}/>
     </div>
   );
 }
@@ -1088,13 +1087,6 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
   const reservaTypes = [...new Set([...CATS.reserva, ...Object.values(reserveAcum||{}).map(r=>r.name)])];
   const typeLabel = {receita:"esta receita", despesa:"esta despesa", reserva:"esta reserva"}[addType];
 
-  const barData = [...monthData.despesas]
-    .sort((a,b)=>(b.actual!=null?b.actual:b.planned)-(a.actual!=null?a.actual:a.planned))
-    .map(d=>({
-      name:d.desc.length>10?d.desc.slice(0,9)+"…":d.desc,
-      Planejado:d.planned, Realizado:d.actual!=null?d.actual:d.planned,
-    }));
-
   const remainingMonths = 11 - monthIdx;
   // Blocos Receitas/Despesas começam recolhidos
   const [openTbl,setOpenTbl] = useState({receita:false, despesa:false});
@@ -1121,7 +1113,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
               {expPct>=100?"🚨":expPct>=90?"⚠️":expPct>=75?"🔔":"✅"}
             </div>
             <div>
-              <div style={{fontSize:15,color:C.text,fontWeight:800}}>Controle de Gastos</div>
+              <div style={{fontSize:15,color:C.text,fontWeight:800}}>Painel de Controle</div>
               <div style={{fontSize:13,color:C.textDim}}>{MONTHS_FULL[monthIdx]}</div>
             </div>
           </div>
@@ -1129,6 +1121,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         </div>
         <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receitas realizadas" ico="💰" isReceita={true}/>
         <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas realizadas" ico="💸" isReceita={false}/>
+        {/* Saldo do mês (Receitas − Reservas − Despesas): realizado × planejado do mês */}
+        <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="📅" isReceita={true} alwaysShow/>
       </div>
 
       {/* Add entry - acima das tabelas com destaque */}
@@ -1360,28 +1354,6 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         onUpdate={(id,ch)=>updEntry("reserva",id,ch)}
         onDelete={ids=>delEntry("reserva",ids)}/>
 
-      {/* Chart */}
-      {monthData.despesas.length>0 && (
-        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"18px 20px"}} className="fade-up">
-          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
-            <span style={{fontSize:20}}>📊</span>
-            <span style={{fontSize:13,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>
-              Distribuição de Despesas
-            </span>
-          </div>
-          <ResponsiveContainer width="100%" height={170}>
-            <BarChart data={barData} margin={{top:4,right:4,left:0,bottom:0}}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#0a1628"/>
-              <XAxis dataKey="name" tick={isMobile?false:{fill:C.textDim,fontSize:12}} axisLine={false} tickLine={false}/>
-              <YAxis tick={{fill:C.textDim,fontSize:11}} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
-              <Tooltip formatter={v=>fmt(v)} cursor={{fill:"#1e3a5f22"}}
-                contentStyle={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,fontSize:13}}/>
-              <Bar dataKey="Planejado" fill="#1e3a5f" radius={[5,5,0,0]}/>
-              <Bar dataKey="Realizado" fill={C.red} radius={[5,5,0,0]}/>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
     </div>
   );
 }
@@ -1891,3 +1863,4 @@ useEffect(() => {
     </>
   );
 }
+
