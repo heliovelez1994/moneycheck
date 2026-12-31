@@ -849,6 +849,19 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   );
 }
 
+// ─── Botão expandir/recolher ──────────────────────────────────────────────────
+// Mesmo visual do "▼ Ver gastos" do Cartão de Crédito
+function ToggleBtn({ open, onClick, label }) {
+  return (
+    <button onClick={onClick} className="btn-hover"
+      style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
+      color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
+      display:"inline-flex",alignItems:"center",gap:5}}>
+      {open?"▲ Recolher":`▼ ${label}`}
+    </button>
+  );
+}
+
 // ─── Reserva Row ──────────────────────────────────────────────────────────────
 // Mesmo formato das linhas de Receitas/Despesas: à esquerda ícone + nome
 // (e o acumulado do tipo); à direita realizado em destaque, "plan." em cinza
@@ -946,6 +959,7 @@ function ReservaRow({ row, onUpdate, onDelete, last }) {
 // ─── Reserva Block ────────────────────────────────────────────────────────────
 // reserveAcum: saldo acumulado por tipo até este mês (vem do App, cruzando anos)
 function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }) {
+  const [open,setOpen] = useState(false);   // bloco começa recolhido
   const entries = monthData.reservas||[];
 
   // Junta os tipos que têm saldo acumulado com os que têm aporte neste mês
@@ -960,7 +974,6 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
     .filter(r=>Math.round(r.acum)!==0 || r.entries.length>0)   // esconde tipos zerados sem aporte
     .sort((a,b)=>b.acum-a.acum);
 
-  const totalAcum = rows.reduce((s,r)=>s+r.acum,0);
   const totalMes  = entries.reduce((s,e)=>s+(e.actual!=null?e.actual:0),0);
   const totalPlan = entries.reduce((s,e)=>s+(e.planned||0),0);
   const grid = "minmax(0,1fr) minmax(120px,40%)";
@@ -968,19 +981,21 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
   return (
     <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginBottom:14}}>
       {/* Cabeçalho: realizado do mês em destaque, planejado embaixo (igual Receitas/Despesas) */}
-      <div style={{background:`${C.cyan}0d`,padding:"14px 16px",borderBottom:`1px solid ${C.border}`,
-        display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-        <div style={{display:"flex",alignItems:"center",gap:8}}>
-          <span style={{fontSize:20}}>🏦</span>
-          <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
+      <div style={{background:`${C.cyan}0d`,padding:"14px 16px",borderBottom:open?`1px solid ${C.border}`:"none"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:20}}>🏦</span>
+            <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
+          </div>
+          <div style={{textAlign:"right"}}>
+            <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalMes)}</div>
+            <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{fontWeight:700}}>{fmt(totalPlan)}</span></div>
+          </div>
         </div>
-        <div style={{textAlign:"right"}}>
-          <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalMes)}</div>
-          <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{fontWeight:700}}>{fmt(totalPlan)}</span></div>
-        </div>
+        <div style={{marginTop:10}}><ToggleBtn open={open} onClick={()=>setOpen(o=>!o)} label="Ver reservas"/></div>
       </div>
 
-      {rows.length===0 ? (
+      {!open ? null : rows.length===0 ? (
         <div style={{padding:"24px 12px",textAlign:"center"}}>
           <div style={{fontSize:28,marginBottom:6}}>📭</div>
           <div style={{color:C.textFaint,fontSize:13,fontStyle:"italic"}}>
@@ -996,15 +1011,6 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
         {rows.map((r,i)=>(
           <ReservaRow key={r.key} row={r} last={i===rows.length-1} onUpdate={onUpdate} onDelete={onDelete}/>
         ))}
-        {/* Total: realizado do mês e acumulado geral */}
-        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"10px 12px",
-          background:`${C.cyan}0a`,borderTop:`1px solid ${C.border}`,alignItems:"center"}}>
-          <div>
-            <div style={{fontSize:12,color:C.textMid,fontWeight:800}}>TOTAL</div>
-            <div style={{fontSize:11,color:C.cyan,fontWeight:700}}>acum. {fmt(totalAcum)}</div>
-          </div>
-          <span style={{paddingLeft:6,fontSize:14,fontWeight:900,color:C.cyan}}>{fmt(totalMes)}</span>
-        </div>
       </>)}
     </div>
   );
@@ -1090,6 +1096,9 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
     }));
 
   const remainingMonths = 11 - monthIdx;
+  // Blocos Receitas/Despesas começam recolhidos
+  const [openTbl,setOpenTbl] = useState({receita:false, despesa:false});
+  const toggleTbl = t => setOpenTbl(o=>({...o,[t]:!o[t]}));
 
   return (
     <div className="fade-up">
@@ -1292,24 +1301,30 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
       )}
 
       {/* Tables */}
-      <div className="tables-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:14}}>
+      <div className="tables-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:14,alignItems:"start"}}>
         {[
           {type:"receita",label:"Receitas",ico:"💰",items:[...monthData.receitas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.green,tp:stats.tPR,ta:stats.tAR_only},
           {type:"despesa",label:"Despesas",ico:"💸",items:[...monthData.despesas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.red,  tp:stats.tPE,ta:stats.tAE_only},
         ].map(({type,label,ico,items,color,tp,ta})=>(
           <div key={type} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",minWidth:0}}>
-            <div style={{background:`${color}0d`,padding:"14px 16px",borderBottom:`1px solid ${C.border}`,
-              display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <div style={{display:"flex",alignItems:"center",gap:8}}>
-                <span style={{fontSize:20}}>{ico}</span>
-                <span style={{color,fontSize:13,fontWeight:900,letterSpacing:0.5}}>{label.toUpperCase()}</span>
+            {/* Cabeçalho: total realizado em destaque + plan.; botão "Ver ..." embaixo */}
+            <div style={{background:`${color}0d`,padding:"14px 16px",borderBottom:openTbl[type]?`1px solid ${C.border}`:"none"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <div style={{display:"flex",alignItems:"center",gap:8}}>
+                  <span style={{fontSize:20}}>{ico}</span>
+                  <span style={{color,fontSize:13,fontWeight:900,letterSpacing:0.5}}>{label.toUpperCase()}</span>
+                </div>
+                <div style={{textAlign:"right"}}>
+                  <div style={{color,fontSize:16,fontWeight:900}}>{fmt(ta)}</div>
+                  <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{color:C.textDim,fontWeight:700}}>{fmt(tp)}</span></div>
+                </div>
               </div>
-              <div style={{textAlign:"right"}}>
-                <div style={{color,fontSize:16,fontWeight:900}}>{fmt(ta)}</div>
-                <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{color:C.textDim,fontWeight:700}}>{fmt(tp)}</span></div>
+              <div style={{marginTop:10}}>
+                <ToggleBtn open={openTbl[type]} onClick={()=>toggleTbl(type)} label={`Ver ${label.toLowerCase()}`}/>
               </div>
             </div>
-            <table className="entry-table" style={{width:"100%",borderCollapse:"collapse",tableLayout:"fixed"}}>
+            {/* Tabela só aparece com o bloco aberto */}
+            {openTbl[type] && <table className="entry-table" style={{width:"100%",borderCollapse:"collapse",tableLayout:"fixed"}}>
               <colgroup>
                 <col className="entry-col-item" style={{width:"36%"}}/><col className="entry-col-plan" style={{width:"20%"}}/>
                 <col className="entry-col-real" style={{width:"25%"}}/><col className="entry-col-status" style={{width:"19%"}}/>
@@ -1335,15 +1350,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                     onDelete={id=>delEntry(type,id)}/>
                 ))}
               </tbody>
-              <tfoot>
-                <tr style={{background:`${color}0a`,borderTop:`1px solid ${C.border}`}}>
-                  <td style={{padding:"10px 12px",fontSize:12,color:C.textMid,fontWeight:800}}>TOTAL</td>
-                  <td className="col-planejado" style={{padding:"10px 12px",color:C.textDim,fontSize:14,fontWeight:900}}>{fmt(tp)}</td>
-                  <td style={{padding:"10px 12px",color,fontSize:14,fontWeight:900}}>{fmt(ta)}</td>
-                  <td className="col-status"/>
-                </tr>
-              </tfoot>
-            </table>
+            </table>}
           </div>
         ))}
       </div>
