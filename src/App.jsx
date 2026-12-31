@@ -587,17 +587,14 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
 // ─── Repetir lançamento (switch + modo + quantos meses) ───────────────────────
 // Usado no formulário de novo lançamento e no Cartão de Crédito.
 // Repete só dentro do ano aberto (até dezembro), como antes.
-function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, monthIdx, subtitle, bg=C.surface }) {
+function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, monthIdx, bg=C.surface }) {
   const remainingMonths = 11 - monthIdx;
   const segBg = bg===C.surface ? C.card : C.surface;   // fundo do segmentado contrasta com o da caixa
   return (
     <div style={{background:bg,borderRadius:12,padding:"12px 14px"}}>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:repeat?14:0}}>
-        <div>
-          <div style={{fontSize:16,color:C.text,display:"flex",alignItems:"center",gap:8}}>
-            <Ico name="repeat" size={16} color={C.purple}/> Repetir lançamento
-          </div>
-          <div style={{fontSize:13,color:C.textDim,marginTop:2}}>{subtitle}</div>
+        <div style={{fontSize:16,color:C.text,display:"flex",alignItems:"center",gap:8}}>
+          <Ico name="repeat" size={16} color={C.purple}/> Repetir lançamento
         </div>
         {/* Switch verde no padrão do iOS */}
         <div onClick={()=>setRepeat(r=>!r)}
@@ -625,23 +622,8 @@ function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, mont
           {mode==="months" && remainingMonths>0 && (
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
               <label style={{fontSize:13,color:C.textDim}}>Quantos meses</label>
-              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                {[1,2,3,4,5,6].filter(n=>n<=remainingMonths).map(n=>(
-                  <div key={n} onClick={()=>setCount(n)} className="num"
-                    style={{width:36,height:36,borderRadius:18,cursor:"pointer",
-                      display:"flex",alignItems:"center",justifyContent:"center",
-                      fontSize:15,fontWeight:600,transition:"all .15s",
-                      background:count===n?C.blue:segBg,color:count===n?"#fff":C.textMid}}>
-                    {n}
-                  </div>
-                ))}
-                {remainingMonths>6 && (
-                  <input type="number" value={count}
-                    onChange={e=>setCount(Math.min(parseInt(e.target.value)||1,remainingMonths))}
-                    style={inp({width:64,padding:"6px 10px",fontSize:15,background:segBg})}
-                    min={1} max={remainingMonths}/>
-                )}
-              </div>
+              {/* Campo para digitar a quantidade de meses (1 até os meses restantes do ano) */}
+              <MonthsInput count={count} setCount={setCount} max={remainingMonths} bg={segBg}/>
               <div style={{fontSize:13,color:C.textDim}}>
                 Será adicionado em: {MONTHS.slice(monthIdx+1,monthIdx+1+count).join(", ")||"—"}
               </div>
@@ -659,6 +641,25 @@ function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, mont
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// Campo "Quantos meses": guarda o texto digitado e só atualiza a quantidade quando
+// for um número válido (1 até o máximo). Ao sair do campo, volta para o valor válido.
+function MonthsInput({ count, setCount, max, bg }) {
+  const [txt,setTxt] = useState(String(count));
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:8}}>
+      <input type="number" inputMode="numeric" min={1} max={max} value={txt}
+        onChange={e=>{
+          setTxt(e.target.value);
+          const n=parseInt(e.target.value);
+          if(n>0) setCount(Math.min(n,max));
+        }}
+        onBlur={()=>setTxt(String(count))}
+        style={inp({width:80,padding:"8px 10px",fontSize:16,background:bg,textAlign:"center"})}/>
+      <span style={{fontSize:14,color:C.textDim}}>de {max} restante{max!==1?"s":""}</span>
     </div>
   );
 }
@@ -899,8 +900,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
       {/* Repetir o gasto no cartão dos próximos meses */}
       <div style={{marginBottom:14}}>
         <RepeatControl repeat={repeat} setRepeat={setRepeat} mode={repeatMode} setMode={setRepeatMode}
-          count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}
-          subtitle="Lançar este gasto no cartão dos próximos meses"/>
+          count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}/>
       </div>
 
       {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
@@ -1341,8 +1341,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
           {/* Repetir: linha com chave (switch) do iOS */}
           <div style={{marginBottom:16}}>
             <RepeatControl repeat={repeat} setRepeat={setRepeat} mode={repeatMode} setMode={setRepeatMode}
-              count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}
-              subtitle={`Propagar ${typeLabel} para os próximos meses`}/>
+              count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}/>
           </div>
 
           {/* Ação principal: botão azul preenchido de largura total */}
