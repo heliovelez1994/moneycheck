@@ -16,11 +16,6 @@ const CATS = {
 };
 // Tipo do lançamento → chave onde fica guardado no mês
 const KEY = { receita:"receitas", despesa:"despesas", reserva:"reservas" };
-const CAT_ICONS = {
-  "Salário":"💼","Cartão de Crédito":"💳","13º Salário":"🎁","PLR":"🏆","Férias":"🌴","Abono":"📋",
-  "Nilce":"👩‍🦰","Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱","Amortização":"🏠","Viagem":"✈️","Nubank":"🟪","CDB":"🏦",
-  
-};
 
 // ─── Data helpers ─────────────────────────────────────────────────────────────
 const emptyMonth = () => ({ receitas: [], despesas: [], reservas: [] });
@@ -28,7 +23,15 @@ const emptyYear  = () => { const m={}; for(let i=0;i<12;i++) m[i]=emptyMonth(); 
 const uid  = () => Math.random().toString(36).slice(2);
 const fmt  = v => new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL",minimumFractionDigits:0,maximumFractionDigits:0}).format(v||0);
 const fmtK = v => { const a=Math.abs(v); return (v<0?"-":"")+(a>=1000?`${(a/1000).toFixed(1)}k`:a.toFixed(0)); };
-const catIcon = desc => CAT_ICONS[desc] || "📌";
+// Emoji de cada lançamento (pelo nome). Os demais usam 📌.
+const CAT_ICONS = {
+  "Salário":"💼","Cartão de Crédito":"💳","13º Salário":"🎁","PLR":"🏆","Férias":"🌴","Abono":"📋",
+  "Nilce":"👩‍🦰","Amortização Cláudio":"👤","Apartamento":"🏠","Diarista":"🧹","Celular":"📱",
+  "Amortização":"🏠","Viagem":"✈️","Nubank":"🟪","CDB":"🏦",
+};
+// Busca ignorando espaços nas pontas e maiúsculas/minúsculas ("cdb " → 🏦)
+const CAT_ICONS_NORM = Object.fromEntries(Object.entries(CAT_ICONS).map(([k,v])=>[k.trim().toLowerCase(),v]));
+const catIcon = desc => CAT_ICONS_NORM[(desc||"").trim().toLowerCase()] || "📌";
 
 // ─── Cartão: agrupamento por categoria ────────────────────────────────────────
 // Normaliza o nome da categoria para comparação ("Amazon", " amazon " → "amazon")
@@ -163,25 +166,91 @@ function calcCumulativeAll(allData, year, upToMonth) {
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const C = {
-  bg:"#030712", surface:"#080e1d", card:"#0c1422",
-  border:"#1a2744", borderHover:"#2a4070",
-  green:"#4ade80", greenDim:"#4ade8022", greenBorder:"#4ade8033",
-  purple:"#a78bfa", purpleDim:"#a78bfa22",
-  blue:"#60a5fa",  blueDim:"#60a5fa22",
-  red:"#f87171",   redDim:"#f8717122",
-  orange:"#fb923c",yellow:"#fbbf24",
-  cyan:"#22d3ee",  cyanDim:"#22d3ee22",   // cor das reservas
-  text:"#f8fafc",      // muito mais claro
-  textMid:"#cbd5e1",   // médio claro
-  textDim:"#94a3b8",   // subtítulos visíveis
-  textFaint:"#64748b", // apenas detalhes
+  // Fundos do iOS (modo escuro): preto, cartões agrupados e campos
+  bg:"#000000", surface:"#2c2c2e", card:"#1c1c1e",
+  border:"#38383a", borderHover:"#48484a",       // separadores
+  // Cores do sistema iOS
+  green:"#30d158", greenDim:"#30d15826", greenBorder:"#30d15840",
+  purple:"#bf5af2", purpleDim:"#bf5af226",
+  blue:"#0a84ff",  blueDim:"#0a84ff26",
+  red:"#ff453a",   redDim:"#ff453a26",
+  orange:"#ff9f0a",yellow:"#ffd60a",
+  cyan:"#64d2ff",  cyanDim:"#64d2ff26",          // cor das reservas
+  // Textos (rótulo primário, secundário, terciário)
+  text:"#ffffff", textMid:"#ebebf5", textDim:"#8e8e93", textFaint:"#636366",
 };
+// Fontes do sistema Apple (SF Pro) e números arredondados (SF Rounded), com fallback
+const FONT     = `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif`;
+const FONT_NUM = `ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
 
+// Campo de texto estilo iOS: fundo cinza, sem borda, cantos arredondados
 const inp = (extra={}) => ({
-  background:C.surface, border:`1px solid ${C.border}`, borderRadius:10,
-  color:C.text, padding:"11px 14px", fontSize:14, fontFamily:"inherit",
+  background:C.surface, border:"1px solid transparent", borderRadius:10,
+  color:C.text, padding:"11px 12px", fontSize:16, fontFamily:"inherit",
   outline:"none", transition:"border-color .2s", ...extra
 });
+
+// ─── Ícones (traço fino, no espírito dos SF Symbols) ──────────────────────────
+const ICONS = {
+  card:     ["M3 6.5h18a1 1 0 011 1v9a1 1 0 01-1 1H3a1 1 0 01-1-1v-9a1 1 0 011-1z","M2 10.5h20","M6 14.5h4"],
+  bank:     ["M3 9.5L12 4l9 5.5","M5 10v7.5M9.7 10v7.5M14.3 10v7.5M19 10v7.5","M3 20h18"],
+  calendar: ["M5 5h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z","M3 10h18","M8 3v4M16 3v4"],
+  chart:    ["M6 20v-8","M12 20V5","M18 20v-5"],
+  list:     ["M9 6h12M9 12h12M9 18h12","M4 6h.01M4 12h.01M4 18h.01"],
+  plus:     ["M12 5v14","M5 12h14"],
+  check:    ["M5 12.5l4.5 4.5L19 7.5"],
+  alert:    ["M12 8v5","M12 16.5h.01","M10.3 4.2L2.2 18a2 2 0 001.7 3h16.2a2 2 0 001.7-3L13.7 4.2a2 2 0 00-3.4 0z"],
+  pencil:   ["M4 20h4L19 9a2.1 2.1 0 00-3-3L5 17v3z"],
+  xmark:    ["M7 7l10 10","M17 7L7 17"],
+  income:   ["M12 4v11","M7 10.5l5 5 5-5","M5 20h14"],
+  expense:  ["M12 20V9","M7 13.5l5-5 5 5","M5 4h14"],
+  repeat:   ["M17 3l3 3-3 3","M4 11V9.5A3.5 3.5 0 017.5 6H20","M7 21l-3-3 3-3","M20 13v1.5a3.5 3.5 0 01-3.5 3.5H4"],
+  left:     ["M15 18l-6-6 6-6"],
+  right:    ["M9 18l6-6-6-6"],
+  down:     ["M6 9l6 6 6-6"],
+  up:       ["M18 15l-6-6-6 6"],
+  tray:     ["M3 13h5l1.5 2.5h5L16 13h5","M5.5 5h13L21 13v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5z"],
+  clock:    ["M12 7.5V12l3 2","M12 3a9 9 0 110 18 9 9 0 010-18z"],
+  trend:    ["M3 17l6-6 4 4 8-8","M15 7h6v6"],
+  wallet:   ["M4 7h15a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h11","M16 13.5h2"],
+};
+// Ícone em SVG; size em px, color = cor do traço
+function Ico({ name, size=18, color="currentColor", stroke=2 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+      strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0,display:"block"}}>
+      {(ICONS[name]||[]).map((d,i)=><path key={i} d={d}/>)}
+    </svg>
+  );
+}
+// Quadradinho colorido com ícone branco (como nos Ajustes do iOS)
+function IconTile({ name, color, size=30 }) {
+  return (
+    <div style={{width:size,height:size,borderRadius:size*0.27,background:color,flexShrink:0,
+      display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <Ico name={name} size={size*0.6} color="#fff" stroke={2.2}/>
+    </div>
+  );
+}
+// Ícone do lançamento: emoji num quadradinho com fundo na cor do tipo
+function Mono({ name, color, size=32 }) {
+  return (
+    <div style={{width:size,height:size,borderRadius:size*0.3,background:`${color}26`,color,flexShrink:0,
+      display:"flex",alignItems:"center",justifyContent:"center",fontSize:size*0.55,lineHeight:1}}>
+      {catIcon(name)}
+    </div>
+  );
+}
+// Botão circular pequeno (editar, excluir, confirmar) estilo iOS
+function RoundBtn({ icon, color, onClick, title }) {
+  return (
+    <button onClick={onClick} title={title} className="btn-hover"
+      style={{width:30,height:30,borderRadius:15,border:"none",cursor:"pointer",padding:0,
+        background:C.surface,display:"inline-flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+      <Ico name={icon} size={15} color={color} stroke={2.4}/>
+    </button>
+  );
+}
 
 // ─── Hook responsivo ──────────────────────────────────────────────────────────
 function useIsMobile() {
@@ -194,24 +263,28 @@ function useIsMobile() {
   return mobile;
 }
 
-const glassCard = (accent="#4ade80", extra={}) => ({
-  background:`linear-gradient(145deg,${accent}14 0%,${C.card} 55%)`,
-  border:`1px solid ${accent}28`, borderRadius:20,
-  padding:"22px 24px", position:"relative", overflow:"hidden", ...extra
+// Cartão estilo iOS: superfície lisa, cantos bem arredondados, sem borda nem brilho
+// (o parâmetro accent ficou só por compatibilidade)
+const glassCard = (accent, extra={}) => ({
+  background:C.card, borderRadius:22,
+  padding:"18px 18px", position:"relative", overflow:"hidden", ...extra
 });
 
 // ─── Global styles ────────────────────────────────────────────────────────────
 const STYLES = `
-  @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
   @keyframes pulse  { 0%,100%{opacity:1} 50%{opacity:.4} }
-  @keyframes glow   { 0%,100%{box-shadow:0 0 8px #4ade8066} 50%{box-shadow:0 0 16px #4ade80aa} }
-  .fade-up  { animation: fadeUp .3s ease both; }
-  .row-hover:hover { background:#0d1a2d !important; transform:translateX(3px); transition:all .15s ease; }
-  .btn-hover:hover { opacity:.82; transform:scale(.96); transition:all .15s; }
-  input:focus, select:focus { border-color:#60a5fa !important; box-shadow:0 0 0 3px #60a5fa1a; }
-  ::-webkit-scrollbar { width:4px; height:4px; }
-  ::-webkit-scrollbar-track { background:#080e1d; }
-  ::-webkit-scrollbar-thumb { background:#1a2744; border-radius:99px; }
+  * { -webkit-tap-highlight-color: transparent; }
+  body { background:#000; -webkit-font-smoothing:antialiased; }
+  .fade-up  { animation: fadeUp .25s ease both; }
+  .row-hover { transition: background .15s ease; }
+  .row-hover:active { background:#2c2c2e !important; }
+  .btn-hover { transition: opacity .15s, transform .15s; }
+  .btn-hover:active { opacity:.6; transform:scale(.97); }
+  input:focus, select:focus { border-color:#0a84ff !important; }
+  input::placeholder { color:#636366; }
+  ::-webkit-scrollbar { width:0; height:0; }
+  .num { font-family:${FONT_NUM}; font-variant-numeric: tabular-nums; }
 
   /* ── Responsivo mobile ── */
   @media (max-width: 640px) {
@@ -239,9 +312,9 @@ const STYLES = `
     .cc-field-cat  { flex: 1 1 100px !important; min-width: 0 !important; }
     .cc-add-btn    { flex: 0 0 auto !important; }
     .repeat-radios { flex-direction: column !important; }
-    .month-title-block h2 { font-size: 17px !important; }
-    .content-pad   { padding: 14px 12px !important; }
-    .card-value    { font-size: 26px !important; }
+    .month-title-block h2 { font-size: 30px !important; }
+    .content-pad   { padding: 16px 14px 40px !important; }
+    .card-value    { font-size: 32px !important; }
     .balance-pill  { font-size: 12px !important; padding: 6px 12px !important; }
     .mobile-plan   { display: flex !important; }
     .mobile-btns   { display: flex !important; }
@@ -258,24 +331,24 @@ const STYLES = `
 function StatusPill({ actual, planned, isReceita=false }) {
   if (!planned) return null;
   const v = (actual/planned)*100;
-  let bg,tx,label,ico;
+  let bg,tx,label;
   if(isReceita){
     // receita: mais é melhor
-    [bg,tx,label,ico] =
-      v>=100 ? [C.greenDim, C.green,  "Ótimo",   "🚀"] :
-      v>=50  ? ["#fbbf2422",C.yellow, "Parcial", "🔔"] :
-               [C.redDim,   C.red,    "Baixo",   "⚠️"];
+    [bg,tx,label] =
+      v>=100 ? [C.greenDim, C.green,  "Ótimo"] :
+      v>=50  ? [`${C.yellow}26`,C.yellow, "Parcial"] :
+               [C.redDim,   C.red,    "Baixo"];
   } else {
     // despesa: menos é melhor
-    [bg,tx,label,ico] =
-      v>100 ? [C.redDim, C.red, "Excedido","🚨"] :
-              [C.greenDim, C.green, "OK", "✅"];
+    [bg,tx,label] =
+      v>100 ? [C.redDim, C.red, "Excedido"] :
+              [C.greenDim, C.green, "OK"];
   }
+  // Cápsula discreta: ponto colorido + texto
   return (
-    <span style={{display:"inline-flex",alignItems:"center",gap:5,background:bg,color:tx,
-      border:`1px solid ${tx}44`,borderRadius:99,padding:"4px 11px",
-      fontSize:12,fontWeight:700,whiteSpace:"nowrap",letterSpacing:0.3}}>
-      <span>{ico}</span>{label} · {v.toFixed(0)}%
+    <span style={{display:"inline-flex",alignItems:"center",gap:6,background:bg,color:tx,
+      borderRadius:99,padding:"4px 10px",fontSize:13,fontWeight:600,whiteSpace:"nowrap"}}>
+      <span style={{width:6,height:6,borderRadius:3,background:tx}}/>{label} · <span className="num">{v.toFixed(0)}%</span>
     </span>
   );
 }
@@ -295,26 +368,23 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false, alwaysShow=
     color = rawPct>100?C.red:rawPct>=90?C.orange:rawPct>=75?C.yellow:C.green;
   }
   return (
-    <div style={{marginBottom:16}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:7}}>
-        <span style={{color:C.textMid,fontSize:14,display:"flex",alignItems:"center",gap:7,fontWeight:600}}>
-          {ico && <span style={{fontSize:16}}>{ico}</span>}{label}
+    <div style={{marginBottom:18}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8,gap:10}}>
+        <span style={{color:C.text,fontSize:15,display:"flex",alignItems:"center",gap:8,fontWeight:500}}>
+          {ico && <Ico name={ico} size={16} color={C.textDim}/>}{label}
         </span>
-        <span style={{fontSize:14,fontWeight:800,color}}>
+        <span className="num" style={{fontSize:15,fontWeight:600,color,whiteSpace:"nowrap"}}>
           {fmt(actual)}
-          <span style={{color:C.textDim,fontWeight:500,fontSize:13}}> / {fmt(planned)}</span>
+          <span style={{color:C.textDim,fontWeight:400}}> / {fmt(planned)}</span>
         </span>
       </div>
-      <div style={{background:"#050a12",borderRadius:99,height:8,overflow:"hidden"}}>
-        <div style={{width:`${pct}%`,
-          background:`linear-gradient(90deg,${color}77,${color})`,
-          height:"100%",borderRadius:99,
-          transition:"width .65s cubic-bezier(.4,0,.2,1)",
-          boxShadow:`0 0 10px ${color}55`}}/>
+      <div style={{background:C.surface,borderRadius:99,height:6,overflow:"hidden"}}>
+        <div style={{width:`${pct}%`,background:color,height:"100%",borderRadius:99,
+          transition:"width .65s cubic-bezier(.4,0,.2,1)"}}/>
       </div>
-      <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
-        <span style={{fontSize:11,color:C.textFaint}}>Realizado</span>
-        <span style={{fontSize:12,color,fontWeight:700}}>{valid ? `${rawPct.toFixed(0)}%` : "—"}</span>
+      <div style={{display:"flex",justifyContent:"space-between",marginTop:6}}>
+        <span style={{fontSize:12,color:C.textDim}}>Realizado</span>
+        <span className="num" style={{fontSize:12,color,fontWeight:600}}>{valid ? `${rawPct.toFixed(0)}%` : "—"}</span>
       </div>
     </div>
   );
@@ -341,96 +411,56 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
     .sort((a,b)=>b.acum-a.acum);
   const totalRes = reservas.reduce((s,r)=>s+r.acum,0);
 
-  // caption: rótulo pequeno acima do valor principal
-  // dv: diferença para o pill "acima/abaixo do plano" (omitido = sem pill)
-  // children: conteúdo extra no fim do card
-  const Card = ({ title, ico, caption, mainVal, subLabel, subVal, dv, accent, children }) => (
-    <div style={glassCard(accent,{flex:1,minWidth:0})}>
-      <div style={{position:"absolute",top:-50,right:-50,width:160,height:160,borderRadius:"50%",
-        background:`radial-gradient(circle,${accent}1a,transparent 70%)`,pointerEvents:"none"}}/>
-      <div style={{position:"absolute",bottom:-30,left:-30,width:100,height:100,borderRadius:"50%",
-        background:`radial-gradient(circle,${accent}0d,transparent 70%)`,pointerEvents:"none"}}/>
-
-      {/* Título */}
-      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
-        <div style={{width:36,height:36,borderRadius:11,background:`${accent}25`,
-          display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,
-          boxShadow:`0 2px 8px ${accent}33`}}>{ico}</div>
-        <span style={{fontSize:12,color:accent,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>{title}</span>
-      </div>
-
-      {/* Valor principal (com rótulo opcional acima) */}
-      {caption && (
-        <div style={{fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.8,marginBottom:6}}>{caption}</div>
-      )}
-      <div className="card-value" style={{fontSize:36,fontWeight:900,lineHeight:1,marginBottom:10,
-        color:mainVal>=0?accent:C.red,
-        textShadow:`0 0 24px ${mainVal>=0?accent:C.red}55`}}>
-        {fmt(mainVal)}
-      </div>
-
-      {/* Linha secundária */}
-      <div style={{fontSize:15,color:C.textMid,marginBottom:dv!=null||children?14:0,fontWeight:600}}>
-        {subLabel}:{" "}
-        <span style={{color:C.textDim,fontWeight:800}}>{fmt(subVal)}</span>
-      </div>
-
-      {children}
-
-      {/* Pill de desvio vs plano */}
-      {dv!=null && (
-        <div className="balance-pill" style={{display:"inline-flex",alignItems:"center",gap:7,marginTop:children?14:0,
-          background:`${dv>=0?accent:C.red}18`,border:`1px solid ${dv>=0?accent:C.red}38`,
-          borderRadius:11,padding:"8px 16px",fontSize:14,fontWeight:800,color:dv>=0?accent:C.red}}>
-          <span style={{fontSize:16}}>{dv>=0?"📈":"📉"}</span>
-          {fmt(Math.abs(dv))} {dv>=0?"acima":"abaixo"} do plano
-        </div>
-      )}
-    </div>
-  );
-
   return (
-    <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:22,flexWrap:"wrap"}}>
-      {/* 1º: Saldo em Conta */}
-      <Card title="Saldo em Conta" ico="🏦" accent={C.purple}
-        mainVal={cumActual} subLabel="Planejado acum." subVal={cumPlanned}>
+    <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:20,flexWrap:"wrap"}}>
+      {/* Saldo em Conta: título pequeno, valor grande em fonte arredondada (estilo app Saúde) */}
+      <div style={glassCard(null,{flex:1,minWidth:0})}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+          <IconTile name="bank" color={C.purple}/>
+          <span style={{fontSize:15,color:C.text,fontWeight:600}}>Saldo em Conta</span>
+        </div>
+        <div className="card-value num" style={{fontSize:38,fontWeight:700,lineHeight:1.05,letterSpacing:-0.5,
+          color:cumActual>=0?C.text:C.red}}>
+          {fmt(cumActual)}
+        </div>
+        <div style={{fontSize:15,color:C.textDim,marginTop:6,marginBottom:14}}>
+          Planejado acum. <span className="num" style={{color:C.textMid,fontWeight:500}}>{fmt(cumPlanned)}</span>
+        </div>
+
         {/* Botão "Ver reservas" (mesmo estilo do "Ver gastos" do cartão) */}
-        <button onClick={()=>setShowRes(s=>!s)} className="btn-hover"
-          style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
-          color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
-          display:"inline-flex",alignItems:"center",gap:5}}>
-          {showRes?"▲ Recolher":"▼ Ver reservas"}
-        </button>
+        <ToggleBtn open={showRes} onClick={()=>setShowRes(s=>!s)} label="Ver reservas"/>
 
         {/* Reservas realizadas no mês e acumuladas até o mês, por tipo */}
         {showRes && (
-          <div style={{marginTop:12,background:"#050a12",borderRadius:10,border:`1px solid ${C.border}`,overflow:"hidden"}}>
+          <div style={{marginTop:14,borderTop:`1px solid ${C.border}`}}>
             {reservas.length===0 ? (
-              <div style={{padding:"14px",fontSize:13,color:C.textFaint,fontStyle:"italic"}}>Nenhuma reserva realizada</div>
+              <div style={{padding:"14px 0 2px",fontSize:15,color:C.textDim}}>Nenhuma reserva realizada</div>
             ) : (<>
-              <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:10,padding:"8px 12px",
-                borderBottom:`1px solid ${C.border}`,fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6}}>
-                <span>TIPO</span><span style={{textAlign:"right"}}>NO MÊS</span><span style={{textAlign:"right"}}>ACUMULADO</span>
+              <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:12,padding:"12px 0 6px",
+                fontSize:13,color:C.textDim}}>
+                <span>Tipo</span><span style={{textAlign:"right"}}>No mês</span><span style={{textAlign:"right"}}>Acumulado</span>
               </div>
               {reservas.map(r=>(
-                <div key={r.name} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:10,
-                  padding:"9px 12px",borderBottom:`1px solid ${C.border}18`,fontSize:13,alignItems:"center"}}>
-                  <span style={{color:C.textMid,fontWeight:600,wordBreak:"break-word"}}>{catIcon(r.name)} {r.name}</span>
-                  <span style={{textAlign:"right",color:r.mes?C.cyan:C.textFaint,fontWeight:700,whiteSpace:"nowrap"}}>
+                <div key={r.name} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:12,
+                  padding:"10px 0",borderTop:`1px solid ${C.border}`,fontSize:15,alignItems:"center"}}>
+                  <span style={{color:C.text,display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+                    <Mono name={r.name} color={C.cyan} size={26}/>
+                    <span style={{wordBreak:"break-word"}}>{r.name}</span>
+                  </span>
+                  <span className="num" style={{textAlign:"right",color:r.mes?C.cyan:C.textFaint,whiteSpace:"nowrap"}}>
                     {r.mes ? `+${fmt(r.mes)}` : "—"}
                   </span>
-                  <span style={{textAlign:"right",color:C.text,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+                  <span className="num" style={{textAlign:"right",color:C.text,fontWeight:600,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
                 </div>
               ))}
-              <div style={{display:"flex",justifyContent:"space-between",padding:"9px 12px",background:`${C.cyan}0a`}}>
-                <span style={{fontSize:12,color:C.textDim,fontWeight:700}}>TOTAL RESERVAS</span>
-                <span style={{fontSize:14,color:C.cyan,fontWeight:900}}>{fmt(totalRes)}</span>
+              <div style={{display:"flex",justifyContent:"space-between",padding:"12px 0 0",borderTop:`1px solid ${C.border}`}}>
+                <span style={{fontSize:15,color:C.textDim}}>Total reservas</span>
+                <span className="num" style={{fontSize:15,color:C.cyan,fontWeight:600}}>{fmt(totalRes)}</span>
               </div>
             </>)}
           </div>
         )}
-      </Card>
-
+      </div>
     </div>
   );
 }
@@ -465,12 +495,12 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   const diff   = entry.actual!=null?entry.actual-entry.planned:0;
 
   if(editing) return (
-    <tr style={{background:"#091220",borderBottom:`1px solid ${C.border}`}}>
-      <td colSpan={4} style={{padding:"10px 12px"}}>
+    <tr style={{background:C.surface+"66",borderTop:`1px solid ${C.border}`}}>
+      <td colSpan={4} style={{padding:"12px 16px"}}>
         <div className="entry-editing-row" style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
           {/* Descrição — linha inteira no mobile, flex normal no desktop */}
-          <div className="edit-desc" style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 160px",minWidth:120}}>
-            <span style={{fontSize:20,flexShrink:0}}>{catIcon(ld)}</span>
+          <div className="edit-desc" style={{display:"flex",alignItems:"center",gap:10,flex:"1 1 160px",minWidth:120}}>
+            <Mono name={ld} color={col} size={30}/>
             <input list={`ec-${type}-${entry.id}`} value={ld} onChange={e=>setLd(e.target.value)}
               style={inp({flex:1,minWidth:0})}/>
             <datalist id={`ec-${type}-${entry.id}`}>
@@ -478,21 +508,15 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
             </datalist>
           </div>
           {/* Planejado */}
-          <input type="number" value={lp} onChange={e=>setLp(e.target.value)}
-            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:140})} placeholder="Planejado"/>
+          <input type="number" inputMode="decimal" value={lp} onChange={e=>setLp(e.target.value)}
+            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Planejado"/>
           {/* Realizado */}
-          <input type="number" value={la} onChange={e=>setLa(e.target.value)}
-            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:140})} placeholder="Realizado"/>
-          {/* Botões */}
-          <div className="edit-btns" style={{display:"flex",gap:6,flexShrink:0}}>
-            <button onClick={save} className="btn-hover"
-              style={{background:C.greenDim,border:`1px solid ${C.green}55`,borderRadius:9,
-              color:C.green,padding:"7px 14px",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:800}}>
-              ✓
-            </button>
-            <button onClick={()=>setEditing(false)} className="btn-hover"
-              style={{background:"#1e293b",border:`1px solid ${C.border}`,borderRadius:9,
-              color:C.textMid,padding:"7px 12px",cursor:"pointer",fontFamily:"inherit",fontSize:13}}>✕</button>
+          <input type="number" inputMode="decimal" value={la} onChange={e=>setLa(e.target.value)}
+            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Realizado"/>
+          {/* Botões: confirmar / cancelar */}
+          <div className="edit-btns" style={{display:"flex",gap:8,flexShrink:0}}>
+            <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
+            <RoundBtn icon="xmark" color={C.textDim} onClick={()=>setEditing(false)} title="Cancelar"/>
           </div>
         </div>
       </td>
@@ -500,71 +524,59 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   );
 
   return (
-    <tr className="row-hover" style={{borderBottom:`1px solid ${C.border}18`}}>
-      <td style={{padding:"12px 12px"}}>
-        <div style={{display:"flex",alignItems:"center",gap:10}}>
-          <div style={{width:34,height:34,borderRadius:10,background:`${col}18`,
-            display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>
-            {catIcon(entry.desc)}
-          </div>
-          <div>
-            <div style={{color:C.text,fontSize:14,fontWeight:600}}>{entry.desc}</div>
-            {/* Cartão: total da fatura aguardando confirmação no ✎ */}
+    <tr className="row-hover" style={{borderTop:`1px solid ${C.border}`}}>
+      <td style={{padding:"12px 16px"}}>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <Mono name={entry.desc} color={col}/>
+          <div style={{minWidth:0}}>
+            <div style={{color:C.text,fontSize:16,fontWeight:400,wordBreak:"break-word"}}>{entry.desc}</div>
+            {/* Cartão: total da fatura aguardando confirmação no lápis */}
             {faturaPendente && (
-              <div style={{fontSize:11,color:C.yellow,fontWeight:700}}>💳 fatura {fmt(entry.ccTotal)} · confirmar no ✎</div>
+              <div style={{fontSize:12,color:C.orange,marginTop:2}}>Fatura {fmt(entry.ccTotal)} · confirme no lápis</div>
             )}
             {entry.recurrent && (
-              <div style={{fontSize:11,color:C.purple,fontWeight:700,display:"flex",alignItems:"center",gap:3}}>
-                🔁 Recorrente
+              <div style={{fontSize:12,color:C.textDim,display:"flex",alignItems:"center",gap:4,marginTop:2}}>
+                <Ico name="repeat" size={12} color={C.textDim}/> Recorrente
               </div>
             )}
           </div>
         </div>
       </td>
-      <td className="col-planejado" style={{padding:"12px 12px",color:C.textDim,fontSize:14,fontWeight:800}}>{fmt(entry.planned)}</td>
-      <td className="entry-val-col" style={{padding:"10px 12px",fontSize:14}}>
-        <div style={{display:"flex",flexDirection:"column",gap:3}}>
+      <td className="col-planejado num" style={{padding:"12px 12px",color:C.textDim,fontSize:15}}>{fmt(entry.planned)}</td>
+      <td className="entry-val-col" style={{padding:"12px 16px 12px 8px",fontSize:15}}>
+        <div style={{display:"flex",flexDirection:"column",gap:3,alignItems:"flex-start"}}>
           {entry.actual!=null
-            ? <div style={{display:"flex",flexDirection:"column",gap:2}}>
-                <span style={{color:isRec?C.green:C.red,fontWeight:800}}>{fmt(entry.actual)}</span>
+            ? <div style={{display:"flex",flexDirection:"column",gap:1}}>
+                <span className="num" style={{color:col,fontWeight:600,fontSize:16}}>{fmt(entry.actual)}</span>
                 {diff!==0 && (
-                  <span style={{fontSize:11,fontWeight:700,
-                    color:isRec?(diff>0?C.green:C.red):(diff>0?C.red:C.green),
-                    display:"flex",alignItems:"center",gap:3}}>
-                    {isRec?(diff>0?"▲":"▼"):(diff>0?"▲":"▼")} {fmt(Math.abs(diff))}
+                  <span className="num" style={{fontSize:12,
+                    color:isRec?(diff>0?C.green:C.red):(diff>0?C.red:C.green)}}>
+                    {diff>0?"▲":"▼"} {fmt(Math.abs(diff))}
                   </span>
                 )}
               </div>
-            : <span style={{color:C.textFaint,fontStyle:"italic",fontSize:13,display:"flex",alignItems:"center",gap:4}}>
-                🔄
+            : <span style={{color:C.textDim,fontSize:13,display:"flex",alignItems:"center",gap:4}}>
+                <Ico name="clock" size={14} color={C.textDim}/> Pendente
               </span>}
           {/* Planejado — só mobile */}
           {entry.planned>0 && (
-            <span className="mobile-plan" style={{display:"none",fontSize:11,color:C.textDim,fontWeight:600,gap:3,alignItems:"center"}}>
+            <span className="mobile-plan num" style={{display:"none",fontSize:12,color:C.textDim,gap:3,alignItems:"center"}}>
               plan. {fmt(entry.planned)}
             </span>
           )}
           {/* Botões — só mobile */}
-          <div className="mobile-btns" style={{display:"none",gap:5,alignItems:"center",marginTop:1}}>
-            <button onClick={openEdit} className="btn-hover"
-              style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:7,
-              color:C.blue,padding:"4px 10px",cursor:"pointer",fontSize:12,fontWeight:700}}>✎</button>
-            <button onClick={()=>onDelete(entry.id)} className="btn-hover"
-              style={{background:C.redDim,border:`1px solid ${C.red}44`,borderRadius:7,
-              color:C.red,padding:"4px 10px",cursor:"pointer",fontSize:12,fontWeight:700}}>✕</button>
+          <div className="mobile-btns" style={{display:"none",gap:8,alignItems:"center",marginTop:4}}>
+            <RoundBtn icon="pencil" color={C.blue} onClick={openEdit} title="Editar"/>
+            <RoundBtn icon="xmark" color={C.red} onClick={()=>onDelete(entry.id)} title="Excluir"/>
           </div>
         </div>
       </td>
-      <td className="col-status" style={{padding:"12px 12px"}}>
-        <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+      <td className="col-status" style={{padding:"12px 16px 12px 8px"}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           {!isRec && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={false}/>}
           {isRec  && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={true}/>}
-          <button onClick={openEdit} className="btn-hover"
-            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:8,
-            color:C.blue,padding:"5px 11px",cursor:"pointer",fontSize:13,fontWeight:700}}>✎</button>
-          <button onClick={()=>onDelete(entry.id)} className="btn-hover"
-            style={{background:C.redDim,border:`1px solid ${C.red}44`,borderRadius:8,
-            color:C.red,padding:"5px 11px",cursor:"pointer",fontSize:13,fontWeight:700}}>✕</button>
+          <RoundBtn icon="pencil" color={C.blue} onClick={openEdit} title="Editar"/>
+          <RoundBtn icon="xmark" color={C.red} onClick={()=>onDelete(entry.id)} title="Excluir"/>
         </div>
       </td>
     </tr>
@@ -664,190 +676,154 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   const typed    = normCat(newCat||"");
   const sugCats  = recentCats.filter(c => !newCat.trim() || (normCat(c).includes(typed) && normCat(c)!==typed));
 
-  return (
-    <div style={{background:`linear-gradient(145deg,#1e3a5f1a,${C.card})`,
-      border:`1px solid #3b82f644`,borderRadius:16,padding:"18px 20px",marginBottom:18}}>
+  const resta = planned - totalCharges;   // quanto ainda cabe no previsto da fatura
 
-      {/* Header row */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",
-        marginBottom:14,flexWrap:"wrap",gap:10}}>
-        <div style={{display:"flex",alignItems:"center",gap:10}}>
-          <div style={{width:38,height:38,borderRadius:11,
-            background:"linear-gradient(135deg,#3b82f633,#1e3a5f66)",
-            border:"1px solid #3b82f644",
-            display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>💳</div>
-          <div>
-            <div style={{fontSize:15,color:C.text,fontWeight:800}}>Cartão de Crédito</div>
-            <div style={{fontSize:12,color:C.textDim}}>
-              {charges.length} gasto{charges.length!==1?"s":""} · <span style={{color:C.red,fontWeight:700}}>{fmt(totalCharges)}</span>
-            </div>
+  return (
+    <div style={glassCard(null,{marginBottom:16,overflow:"visible"})}>
+
+      {/* Cabeçalho: ícone + título + resumo */}
+      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
+        <IconTile name="card" color={C.blue}/>
+        <div style={{minWidth:0}}>
+          <div style={{fontSize:17,color:C.text,fontWeight:600}}>Cartão de Crédito</div>
+          <div style={{fontSize:13,color:C.textDim}}>
+            {charges.length} gasto{charges.length!==1?"s":""} · <span className="num" style={{color:C.text}}>{fmt(totalCharges)}</span>
           </div>
         </div>
-        <div style={{display:"flex",gap:14,alignItems:"center",flexWrap:"wrap"}}>
-          {/* Planned value — mostra o previsto do MÊS SEGUINTE (quando a fatura cai) */}
-          <div>
-            <div style={{fontSize:11,color:C.textDim,fontWeight:600,marginBottom:2}}>
-              PREVISTO NO MÊS SEGUINTE {nextLabel && <span style={{color:C.textFaint}}>· {nextLabel.toUpperCase()}</span>}
-            </div>
-            {editPlan?(
-              <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                <input type="number" value={planInput} onChange={e=>setPlanInput(e.target.value)}
-                  autoFocus onKeyDown={e=>{if(e.key==="Enter")savePlan();if(e.key==="Escape")setEditPlan(false);}}
-                  style={inp({width:130,padding:"6px 10px",fontSize:13})} placeholder="R$ 0"/>
-                <button onClick={savePlan} className="btn-hover"
-                  style={{background:C.greenDim,border:`1px solid ${C.green}44`,borderRadius:7,
-                  color:C.green,padding:"6px 10px",cursor:"pointer",fontSize:13,fontWeight:800}}>✓</button>
-              </div>
-            ):(
-              <div style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer"}}
-                onClick={()=>{setPlanInput(plannedNext||"");setEditPlan(true);}}>
-                <span style={{fontSize:18,fontWeight:900,color:C.textDim}}>
-                  {plannedNext?fmt(plannedNext):"Definir →"}
-                </span>
-                <span style={{fontSize:11,color:C.textFaint}}>✎</span>
-              </div>
-            )}
+      </div>
+
+      {/* Previsto da fatura (toque para editar) e quanto resta */}
+      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",alignItems:"end",gap:14,marginBottom:16}}>
+        <div>
+          <div style={{fontSize:13,color:C.textDim,marginBottom:3}}>
+            Previsto no mês seguinte{nextLabel && <span> · {nextLabel}</span>}
           </div>
-          {/* Resta */}
-          <div style={{textAlign:"right"}}>
-            <div style={{fontSize:11,color:C.textDim,fontWeight:600,marginBottom:2}}>RESTA</div>
-            {(() => {
-              const resta = planned - totalCharges;
-              const restaColor = resta >= 0 ? C.green : C.red;
-              return (
-                <div style={{fontSize:22,fontWeight:900,color:restaColor}}>
-                  {resta >= 0 ? "" : "-"}{fmt(Math.abs(resta))}
-                </div>
-              );
-            })()}
+          {editPlan?(
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <input type="number" inputMode="decimal" value={planInput} onChange={e=>setPlanInput(e.target.value)}
+                autoFocus onKeyDown={e=>{if(e.key==="Enter")savePlan();if(e.key==="Escape")setEditPlan(false);}}
+                style={inp({width:130,padding:"7px 10px",fontSize:16})} placeholder="R$ 0"/>
+              <RoundBtn icon="check" color={C.green} onClick={savePlan} title="Salvar"/>
+            </div>
+          ):(
+            <div style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer"}}
+              onClick={()=>{setPlanInput(plannedNext||"");setEditPlan(true);}}>
+              <span className="num" style={{fontSize:22,fontWeight:600,color:C.text}}>
+                {plannedNext?fmt(plannedNext):"Definir"}
+              </span>
+              <Ico name="pencil" size={14} color={C.blue}/>
+            </div>
+          )}
+        </div>
+        <div style={{textAlign:"right"}}>
+          <div style={{fontSize:13,color:C.textDim,marginBottom:3}}>Resta</div>
+          <div className="num" style={{fontSize:26,fontWeight:700,color:resta>=0?C.green:C.red,letterSpacing:-0.3}}>
+            {resta >= 0 ? "" : "-"}{fmt(Math.abs(resta))}
           </div>
         </div>
       </div>
 
       {/* Novo gasto: sempre visível, acima do "Ver gastos" */}
-        {/* Quick-add */}
-        <div className="cc-quick-add" style={{display:"flex",gap:8,alignItems:"stretch",flexWrap:"wrap",marginBottom:12}}>
-          {/* 1º campo (esquerda): Categoria, com lista de recentes ao tocar */}
-          <div className="cc-field-cat" style={{position:"relative",display:"flex",alignItems:"center",gap:6,flex:"1 1 100px",minWidth:0,
-            background:C.surface,border:`1px solid #3b82f655`,borderRadius:9,padding:"0 10px"}}>
-            <span style={{fontSize:13,color:C.textDim,flexShrink:0}}>🏷️</span>
-            <input value={newCat} onChange={e=>{setNewCat(e.target.value);setShowSug(true);}}
-              placeholder="Categoria" autoComplete="off"
-              onFocus={()=>setShowSug(true)}
-              // Fecha com pequeno atraso para o toque na sugestão ser registrado antes
-              onBlur={()=>setTimeout(()=>setShowSug(false),200)}
-              style={{background:"transparent",border:"none",outline:"none",color:C.text,
-                fontSize:13,fontFamily:"inherit",padding:"9px 0",flex:1,minWidth:0}}
-              onKeyDown={e=>{if(e.key==="Enter"){setShowSug(false);addCharge();} if(e.key==="Escape")setShowSug(false);}}/>
+      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 104px auto",gap:8,alignItems:"stretch",marginBottom:14}}>
+        {/* 1º campo (esquerda): Categoria, com lista de recentes ao tocar */}
+        <div style={{position:"relative",display:"flex",alignItems:"center",minWidth:0,
+          background:C.surface,borderRadius:10,padding:"0 12px"}}>
+          <input value={newCat} onChange={e=>{setNewCat(e.target.value);setShowSug(true);}}
+            placeholder="Categoria" autoComplete="off"
+            onFocus={()=>setShowSug(true)}
+            // Fecha com pequeno atraso para o toque na sugestão ser registrado antes
+            onBlur={()=>setTimeout(()=>setShowSug(false),200)}
+            style={{background:"transparent",border:"none",outline:"none",color:C.text,
+              fontSize:16,fontFamily:"inherit",padding:"10px 0",flex:1,minWidth:0}}
+            onKeyDown={e=>{if(e.key==="Enter"){setShowSug(false);addCharge();} if(e.key==="Escape")setShowSug(false);}}/>
 
-            {/* Lista suspensa com as últimas categorias usadas */}
-            {showSug && sugCats.length>0 && (
-              <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,right:0,zIndex:50,
-                background:C.card,border:`1px solid ${C.blue}55`,borderRadius:10,
-                boxShadow:"0 8px 24px #000a",maxHeight:240,overflowY:"auto"}}>
-                <div style={{padding:"7px 12px",fontSize:10,color:C.textFaint,fontWeight:700,letterSpacing:0.8,
-                  borderBottom:`1px solid ${C.border}`}}>RECENTES</div>
-                {sugCats.map(c=>(
-                  <div key={c}
-                    onClick={()=>{setNewCat(c);setShowSug(false);}} // preenche o campo com a categoria
-                    className="row-hover"
-                    style={{padding:"10px 12px",fontSize:13,color:C.textMid,fontWeight:600,cursor:"pointer",
-                      borderBottom:`1px solid ${C.border}22`}}>
-                    🏷️ {c}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          {/* 2º campo (direita): Valor */}
-          <div className="cc-field-val" style={{display:"flex",alignItems:"center",gap:6,flex:"0 0 110px",
-            background:C.surface,border:`1px solid #3b82f655`,borderRadius:9,padding:"0 10px"}}>
-            <span style={{fontSize:13,color:C.textDim,fontWeight:700,flexShrink:0}}>R$</span>
-            <input type="number" inputMode="decimal" value={newCharge} onChange={e=>setNewCharge(e.target.value)}
-              placeholder="Valor"
-              style={{background:"transparent",border:"none",outline:"none",color:C.text,
-                fontSize:13,fontFamily:"inherit",padding:"9px 0",flex:1,fontWeight:600,minWidth:0}}
-              onKeyDown={e=>e.key==="Enter"&&addCharge()}/>
-          </div>
-          <button onClick={addCharge} className="btn-hover cc-add-btn"
-            style={{background:"#3b82f622",border:"1px solid #3b82f655",borderRadius:9,
-            color:C.blue,padding:"0 14px",cursor:"pointer",fontFamily:"inherit",
-            fontSize:13,fontWeight:800,display:"flex",alignItems:"center",gap:5,
-            whiteSpace:"nowrap",flexShrink:0}}>
-            <span style={{fontSize:15}}>＋</span> Add
-          </button>
+          {/* Lista suspensa com as últimas categorias usadas (estilo menu do iOS) */}
+          {showSug && sugCats.length>0 && (
+            <div style={{position:"absolute",top:"calc(100% + 6px)",left:0,right:0,zIndex:50,
+              background:"#2c2c2eF2",backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",borderRadius:14,
+              boxShadow:"0 10px 30px #0009",maxHeight:260,overflowY:"auto"}}>
+              <div style={{padding:"9px 14px 6px",fontSize:12,color:C.textDim}}>Recentes</div>
+              {sugCats.map(c=>(
+                <div key={c}
+                  onClick={()=>{setNewCat(c);setShowSug(false);}} // preenche o campo com a categoria
+                  className="row-hover"
+                  style={{padding:"11px 14px",fontSize:16,color:C.text,cursor:"pointer",
+                    borderTop:`1px solid ${C.border}`}}>
+                  {c}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-
-      {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
-      <div style={{marginBottom:collapsed?0:14}}>
-        <button onClick={()=>setCollapsed(c=>!c)} className="btn-hover"
-          style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
-          color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
-          display:"inline-flex",alignItems:"center",gap:5}}>
-          {collapsed?"▼ Ver gastos":"▲ Recolher"}
+        {/* 2º campo (direita): Valor */}
+        <div style={{display:"flex",alignItems:"center",gap:4,minWidth:0,
+          background:C.surface,borderRadius:10,padding:"0 12px"}}>
+          <span style={{fontSize:15,color:C.textDim,flexShrink:0}}>R$</span>
+          <input type="number" inputMode="decimal" value={newCharge} onChange={e=>setNewCharge(e.target.value)}
+            placeholder="Valor"
+            style={{background:"transparent",border:"none",outline:"none",color:C.text,
+              fontSize:16,fontFamily:"inherit",padding:"10px 0",flex:1,minWidth:0}}
+            onKeyDown={e=>e.key==="Enter"&&addCharge()}/>
+        </div>
+        {/* Botão preenchido azul, padrão de ação principal do iOS */}
+        <button onClick={addCharge} className="btn-hover"
+          style={{background:C.blue,border:"none",borderRadius:10,
+          color:"#fff",padding:"0 14px",cursor:"pointer",fontFamily:"inherit",
+          fontSize:15,fontWeight:600,display:"flex",alignItems:"center",gap:4,
+          whiteSpace:"nowrap",flexShrink:0}}>
+          <Ico name="plus" size={16} color="#fff" stroke={2.4}/> Add
         </button>
       </div>
 
-      {!collapsed && (<>
-        {/* Progress */}
+      {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
+      <ToggleBtn open={!collapsed} onClick={()=>setCollapsed(c=>!c)} label="Ver gastos"/>
+
+      {!collapsed && (<div style={{marginTop:16}}>
+        {/* Progresso da fatura em relação ao previsto */}
         {planned>0&&(
           <div style={{marginBottom:14}}>
-            <div style={{background:"#050a12",borderRadius:99,height:8,overflow:"hidden",marginBottom:5}}>
-              <div style={{width:`${pct}%`,
-                background:`linear-gradient(90deg,${barColor}77,${barColor})`,
-                height:"100%",borderRadius:99,transition:"width .5s ease",
-                boxShadow:`0 0 10px ${barColor}55`}}/>
+            <div style={{background:C.surface,borderRadius:99,height:6,overflow:"hidden",marginBottom:6}}>
+              <div style={{width:`${pct}%`,background:barColor,height:"100%",borderRadius:99,transition:"width .5s ease"}}/>
             </div>
-            <div style={{display:"flex",justifyContent:"space-between",fontSize:12}}>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:13}}>
               <span style={{color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} registrado{charges.length!==1?"s":""}</span>
-              <span style={{color:barColor,fontWeight:700}}>{pctRaw.toFixed(0)}% do previsto</span>
+              <span className="num" style={{color:barColor,fontWeight:600}}>{pctRaw.toFixed(0)}% do previsto</span>
             </div>
           </div>
         )}
 
-        {/* Charges list */}
+        {/* Lista de gastos (agrupados por categoria), estilo lista do iOS */}
         {charges.length>0&&(
-          <div style={{background:"#050a12",borderRadius:10,overflow:"hidden",border:`1px solid ${C.border}`}}>
-            {/* Cabeçalho: a data saiu da coluna própria e foi para baixo da tag,
-                liberando largura para o nome da categoria no celular */}
-            <div style={{padding:"8px 14px",borderBottom:`1px solid ${C.border}`,
-              display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 32px",
-              fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6,gap:10}}>
-              <span>CATEGORIA</span><span style={{textAlign:"right"}}>VALOR</span><span/>
+          <div>
+            <div style={{padding:"0 0 6px",display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 30px",
+              fontSize:13,color:C.textDim,gap:12}}>
+              <span>Categoria</span><span style={{textAlign:"right"}}>Valor</span><span/>
             </div>
             {/* Linhas ordenadas do maior para o menor valor */}
-            {[...charges].sort((a,b)=>b.value-a.value).map((c,i,arr)=>(
+            {[...charges].sort((a,b)=>b.value-a.value).map(c=>(
               <div key={c.id} className="row-hover"
-                style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 32px",alignItems:"center",gap:10,
-                padding:"10px 14px",borderBottom:i<arr.length-1?`1px solid ${C.border}18`:"none"}}>
+                style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 30px",alignItems:"center",gap:12,
+                padding:"11px 0",borderTop:`1px solid ${C.border}`}}>
                 <div style={{minWidth:0}}>
-                  {/* Tag sem corte: quebra linha se o nome for longo */}
-                  <span style={{fontSize:13,color:C.textMid,fontWeight:700,
-                    background:`${C.blue}12`,border:`1px solid ${C.blue}22`,
-                    borderRadius:6,padding:"3px 8px",display:"inline-block",maxWidth:"100%",
-                    whiteSpace:"normal",wordBreak:"break-word",lineHeight:1.35}}>
-                    🏷️ {c.category||"Sem categoria"}
-                  </span>
-                  {/* Data do último lançamento e quantos foram somados nessa tag */}
-                  <div style={{fontSize:11,color:C.textFaint,marginTop:4}}>
+                  {/* Nome da categoria sem corte: quebra linha se for longo */}
+                  <div style={{fontSize:16,color:C.text,wordBreak:"break-word"}}>{c.category||"Sem categoria"}</div>
+                  {/* Data do último lançamento e quantos foram somados nessa categoria */}
+                  <div style={{fontSize:12,color:C.textDim,marginTop:2}}>
                     {c.count>1 ? `${c.count} lançamentos · últ. ${c.date}` : c.date}
                   </div>
                 </div>
-                <div style={{textAlign:"right",fontSize:15,fontWeight:800,color:C.red,whiteSpace:"nowrap"}}>{fmt(c.value)}</div>
-                <button onClick={()=>removeCharge(c.id)} className="btn-hover"
-                  style={{background:C.redDim,border:`1px solid ${C.red}33`,borderRadius:7,
-                  color:C.red,padding:"4px 8px",cursor:"pointer",fontSize:12,fontWeight:700,
-                  justifySelf:"end"}}>✕</button>
+                <div className="num" style={{textAlign:"right",fontSize:16,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{fmt(c.value)}</div>
+                <RoundBtn icon="xmark" color={C.red} onClick={()=>removeCharge(c.id)} title="Excluir"/>
               </div>
             ))}
-            <div style={{padding:"10px 14px",background:`${C.red}0a`,borderTop:`1px solid ${C.border}`,
+            <div style={{padding:"12px 0 0",borderTop:`1px solid ${C.border}`,
               display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:12,color:C.textDim,fontWeight:700}}>TOTAL CARTÃO</span>
-              <span style={{fontSize:17,fontWeight:900,color:C.red}}>{fmt(totalCharges)}</span>
+              <span style={{fontSize:15,color:C.textDim}}>Total cartão</span>
+              <span className="num" style={{fontSize:17,fontWeight:700,color:C.text}}>{fmt(totalCharges)}</span>
             </div>
           </div>
         )}
-      </>)}
+      </div>)}
     </div>
   );
 }
@@ -861,35 +837,63 @@ function CountBadge({ items, color, verbo }) {
   const pend = total - feitos;                                     // linhas só planejadas
   return (
     <div style={{textAlign:"right"}}>
-      <div style={{color,fontSize:16,fontWeight:900,whiteSpace:"nowrap"}}>
-        {feitos}/{total} <span style={{fontSize:12,fontWeight:700}}>{verbo}</span>
+      <div style={{color:C.text,fontSize:17,fontWeight:600,whiteSpace:"nowrap"}}>
+        <span className="num" style={{color}}>{feitos}/{total}</span>{" "}
+        <span style={{fontSize:13,fontWeight:400,color:C.textDim}}>{verbo}</span>
       </div>
-      <div style={{fontSize:12,color:pend>0?C.yellow:C.textDim,fontWeight:600}}>
-        {pend>0 ? `${pend} pendente${pend!==1?"s":""}` : total>0 ? "tudo realizado ✓" : "sem lançamentos"}
+      <div style={{fontSize:13,color:pend>0?C.orange:C.textDim,marginTop:1}}>
+        {pend>0 ? `${pend} pendente${pend!==1?"s":""}` : total>0 ? "Tudo realizado" : "Sem lançamentos"}
       </div>
     </div>
   );
 }
 
 // ─── Botão expandir/recolher ──────────────────────────────────────────────────
-// Mesmo visual do "▼ Ver gastos" do Cartão de Crédito
+// Cápsula azul "tingida" (padrão de botão secundário do iOS) com seta
 function ToggleBtn({ open, onClick, label }) {
   return (
     <button onClick={onClick} className="btn-hover"
-      style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
-      color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
+      style={{background:C.blueDim,border:"none",borderRadius:99,
+      color:C.blue,padding:"7px 14px 7px 11px",cursor:"pointer",fontSize:15,fontWeight:600,fontFamily:"inherit",
       display:"inline-flex",alignItems:"center",gap:5}}>
-      {open?"▲ Recolher":`▼ ${label}`}
+      <Ico name={open?"up":"down"} size={15} color={C.blue} stroke={2.4}/>
+      {open?"Recolher":label}
     </button>
   );
 }
 
+// ─── Cabeçalho de seção dos blocos (Receitas, Despesas, Reservas) ─────────────
+function SectionHead({ icon, color, title, right, open, onToggle, toggleLabel }) {
+  return (
+    <div style={{padding:"16px 16px",borderBottom:open?`1px solid ${C.border}`:"none"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+        <div style={{display:"flex",alignItems:"center",gap:12}}>
+          <IconTile name={icon} color={color}/>
+          <span style={{color:C.text,fontSize:17,fontWeight:600}}>{title}</span>
+        </div>
+        {right}
+      </div>
+      <div style={{marginTop:12}}><ToggleBtn open={open} onClick={onToggle} label={toggleLabel}/></div>
+    </div>
+  );
+}
+
+// Estado vazio dos blocos (ícone de bandeja + texto)
+function EmptyState({ text }) {
+  return (
+    <div style={{padding:"26px 16px",textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+      <Ico name="tray" size={28} color={C.textFaint} stroke={1.6}/>
+      <div style={{color:C.textDim,fontSize:15}}>{text}</div>
+    </div>
+  );
+}
+
 // ─── Reserva Row ──────────────────────────────────────────────────────────────
-// Mesmo formato das linhas de Receitas/Despesas: à esquerda ícone + nome
+// Mesmo formato das linhas de Receitas/Despesas: à esquerda monograma + nome
 // (e o acumulado do tipo); à direita realizado em destaque, "plan." em cinza
 // menor e os botões embaixo.
 // row = { name, acum, entries:[lançamentos deste mês desse tipo] }
-function ReservaRow({ row, onUpdate, onDelete, last }) {
+function ReservaRow({ row, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
   const [lp,setLp] = useState("");
   const [la,setLa] = useState("");
@@ -907,70 +911,68 @@ function ReservaRow({ row, onUpdate, onDelete, last }) {
     setEditing(false);
   };
 
-  // Estilo dos botões pequenos (igual aos das despesas no celular)
-  const btn = (bg,col) => ({background:bg,border:`1px solid ${col}44`,borderRadius:7,color:col,
-    padding:"4px 10px",cursor:"pointer",fontSize:12,fontWeight:700});
-
   // Modo edição: planejado e realizado do aporte deste mês
   if (editing) return (
-    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"10px 12px",
-      background:"#091220",borderBottom:last?"none":`1px solid ${C.border}`}}>
-      <span style={{fontSize:13,color:C.text,fontWeight:700,flex:"1 1 100%"}}>{catIcon(row.name)} {row.name}</span>
+    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"12px 16px",
+      background:C.surface+"66",borderTop:`1px solid ${C.border}`}}>
+      <span style={{fontSize:16,color:C.text,fontWeight:600,flex:"1 1 100%",display:"flex",alignItems:"center",gap:10}}>
+        <Mono name={row.name} color={C.cyan} size={28}/> {row.name}
+      </span>
       <input type="number" inputMode="decimal" value={lp} onChange={x=>setLp(x.target.value)}
-        placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
+        placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80})}/>
       <input type="number" inputMode="decimal" value={la} onChange={x=>setLa(x.target.value)}
-        placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80,padding:"8px 10px",fontSize:13})}/>
-      <button onClick={save} className="btn-hover" style={{...btn(C.greenDim,C.green),padding:"7px 14px",fontSize:13}}>✓</button>
-      <button onClick={()=>setEditing(false)} className="btn-hover" style={{...btn("#1e293b",C.textMid),padding:"7px 12px",fontSize:13}}>✕</button>
+        placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80})}/>
+      <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
+      <RoundBtn icon="xmark" color={C.textDim} onClick={()=>setEditing(false)} title="Cancelar"/>
     </div>
   );
 
   return (
     <div className="row-hover" style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(120px,40%)",
-      alignItems:"center",gap:10,padding:"12px 12px",borderBottom:last?"none":`1px solid ${C.border}18`}}>
-      {/* Esquerda: ícone + nome + acumulado do tipo */}
-      <div style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
-        <div style={{width:34,height:34,borderRadius:10,background:C.cyanDim,flexShrink:0,
-          display:"flex",alignItems:"center",justifyContent:"center",fontSize:18}}>{catIcon(row.name)}</div>
+      alignItems:"center",gap:10,padding:"12px 16px",borderTop:`1px solid ${C.border}`}}>
+      {/* Esquerda: monograma + nome + acumulado do tipo */}
+      <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+        <Mono name={row.name} color={C.cyan}/>
         <div style={{minWidth:0}}>
-          <div style={{color:C.text,fontSize:14,fontWeight:600,wordBreak:"break-word"}}>{row.name}</div>
-          <div style={{fontSize:11,color:C.cyan,fontWeight:700}}>acum. {fmt(row.acum)}</div>
+          <div style={{color:C.text,fontSize:16,wordBreak:"break-word"}}>{row.name}</div>
+          <div className="num" style={{fontSize:12,color:C.cyan,marginTop:2}}>acum. {fmt(row.acum)}</div>
         </div>
       </div>
 
       {/* Direita: realizado em destaque, plan. em cinza menor, botões */}
-      <div style={{display:"flex",flexDirection:"column",gap:3,paddingLeft:6}}>
+      <div style={{display:"flex",flexDirection:"column",gap:3,paddingLeft:6,alignItems:"flex-start"}}>
         {!has ? (
-          <span style={{color:C.textFaint,fontSize:13}}>—</span>                 // sem aporte neste mês
+          <span style={{color:C.textFaint,fontSize:15}}>—</span>                 // sem aporte neste mês
         ) : pendente ? (
-          <span style={{color:C.textFaint,fontSize:13}}>🔄</span>               // planejado, ainda não realizado
+          <span style={{color:C.textDim,fontSize:13,display:"flex",alignItems:"center",gap:4}}>
+            <Ico name="clock" size={14} color={C.textDim}/> Pendente        {/* planejado, ainda não realizado */}
+          </span>
         ) : (
-          <div style={{display:"flex",flexDirection:"column",gap:2}}>
-            <span style={{color:C.cyan,fontWeight:800,fontSize:14}}>{fmt(mesAct)}</span>
+          <div style={{display:"flex",flexDirection:"column",gap:1}}>
+            <span className="num" style={{color:C.cyan,fontWeight:600,fontSize:16}}>{fmt(mesAct)}</span>
             {/* Diferença vs plano: aplicar mais é bom (verde), menos é ruim (vermelho) */}
             {diff!==0 && (
-              <span style={{fontSize:11,fontWeight:700,color:diff>0?C.green:C.red}}>
+              <span className="num" style={{fontSize:12,color:diff>0?C.green:C.red}}>
                 {diff>0?"▲":"▼"} {fmt(Math.abs(diff))}
               </span>
             )}
           </div>
         )}
         {has && mesPlan>0 && (
-          <span style={{fontSize:11,color:C.textDim,fontWeight:600}}>plan. {fmt(mesPlan)}</span>
+          <span className="num" style={{fontSize:12,color:C.textDim}}>plan. {fmt(mesPlan)}</span>
         )}
         {has && (
-          <div style={{display:"flex",gap:5,alignItems:"center",marginTop:1,flexWrap:"wrap"}}>
-            {/* ✓ Realizar: confirma o planejado como aplicado (passa a acumular) */}
+          <div style={{display:"flex",gap:8,alignItems:"center",marginTop:4,flexWrap:"wrap"}}>
+            {/* Realizar: confirma o planejado como aplicado (passa a acumular) */}
             {pendente && (
-              <button title="Realizar" className="btn-hover" style={btn(C.greenDim,C.green)}
-                onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}>✓</button>
+              <RoundBtn icon="check" color={C.green} title="Realizar"
+                onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}/>
             )}
             {row.entries.length===1 && (
-              <button className="btn-hover" style={btn(C.blueDim,C.blue)}
-                onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}}>✎</button>
+              <RoundBtn icon="pencil" color={C.blue} title="Editar"
+                onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}}/>
             )}
-            <button className="btn-hover" style={btn(C.redDim,C.red)}
-              onClick={()=>onDelete(row.entries.map(x=>x.id))}>✕</button>
+            <RoundBtn icon="xmark" color={C.red} title="Excluir" onClick={()=>onDelete(row.entries.map(x=>x.id))}/>
           </div>
         )}
       </div>
@@ -999,34 +1001,21 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
   const grid = "minmax(0,1fr) minmax(120px,40%)";
 
   return (
-    <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginBottom:14}}>
-      {/* Cabeçalho: realizado do mês em destaque, planejado embaixo (igual Receitas/Despesas) */}
-      <div style={{background:`${C.cyan}0d`,padding:"14px 16px",borderBottom:open?`1px solid ${C.border}`:"none"}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            <span style={{fontSize:20}}>🏦</span>
-            <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
-          </div>
-          <CountBadge items={entries} color={C.cyan} verbo="realizadas"/>
-        </div>
-        <div style={{marginTop:10}}><ToggleBtn open={open} onClick={()=>setOpen(o=>!o)} label="Ver reservas"/></div>
-      </div>
+    <div style={{background:C.card,borderRadius:22,overflow:"hidden",marginBottom:16}}>
+      <SectionHead icon="bank" color={C.cyan} title="Reservas"
+        right={<CountBadge items={entries} color={C.cyan} verbo="realizadas"/>}
+        open={open} onToggle={()=>setOpen(o=>!o)} toggleLabel="Ver reservas"/>
 
       {!open ? null : rows.length===0 ? (
-        <div style={{padding:"24px 12px",textAlign:"center"}}>
-          <div style={{fontSize:28,marginBottom:6}}>📭</div>
-          <div style={{color:C.textFaint,fontSize:13,fontStyle:"italic"}}>
-            Nenhuma reserva — use “Adicionar Lançamento” › Reserva
-          </div>
-        </div>
+        <EmptyState text="Nenhuma reserva. Use “Adicionar lançamento” › Reserva."/>
       ) : (<>
         {/* Cabeçalho das colunas */}
-        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"9px 12px",background:"#05080f",
-          fontSize:11,color:C.textDim,fontWeight:700,letterSpacing:0.6}}>
-          <span>ITEM</span><span style={{paddingLeft:6}}>REALIZADO</span>
+        <div style={{display:"grid",gridTemplateColumns:grid,gap:10,padding:"10px 16px 8px",
+          fontSize:13,color:C.textDim}}>
+          <span>Item</span><span style={{paddingLeft:6}}>Realizado</span>
         </div>
-        {rows.map((r,i)=>(
-          <ReservaRow key={r.key} row={r} last={i===rows.length-1} onUpdate={onUpdate} onDelete={onDelete}/>
+        {rows.map(r=>(
+          <ReservaRow key={r.key} row={r} onUpdate={onUpdate} onDelete={onDelete}/>
         ))}
       </>)}
     </div>
@@ -1121,175 +1110,159 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}
         reserveAcum={reserveAcum} monthReservas={monthData.reservas||[]}/>
 
-      {/* Control card */}
-      <div style={{...glassCard(alertColor,{marginBottom:18})}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+      {/* Painel de Controle */}
+      <div style={{...glassCard(null,{marginBottom:16})}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18,gap:10}}>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
-            <div style={{width:40,height:40,borderRadius:12,background:`${alertColor}22`,
-              display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,
-              boxShadow:`0 2px 10px ${alertColor}33`}}>
-              {expPct>=100?"🚨":expPct>=90?"⚠️":expPct>=75?"🔔":"✅"}
-            </div>
+            {/* Ícone muda de cor conforme o gasto do mês */}
+            <IconTile name={expPct>=90?"alert":"check"} color={alertColor}/>
             <div>
-              <div style={{fontSize:15,color:C.text,fontWeight:800}}>Painel de Controle</div>
+              <div style={{fontSize:17,color:C.text,fontWeight:600}}>Painel de Controle</div>
               <div style={{fontSize:13,color:C.textDim}}>{MONTHS_FULL[monthIdx]}</div>
             </div>
           </div>
           <StatusPill actual={stats.tAE} planned={stats.tPE} isReceita={false}/>
         </div>
-        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receita" ico="💰" isReceita={true}/>
-        <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="💸" isReceita={false}/>
+        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receita" ico="income" isReceita={true}/>
+        <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="expense" isReceita={false}/>
         {/* Reservas do mês: realizado × planejado (mais é melhor, como receita) */}
-        <ProgressBar actual={stats.tAV} planned={stats.tPV} label="Reservas" ico="🏦" isReceita={true}/>
+        <ProgressBar actual={stats.tAV} planned={stats.tPV} label="Reservas" ico="bank" isReceita={true}/>
         {/* Saldo do mês (Receitas − Reservas − Despesas): realizado × planejado do mês */}
-        <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="📅" isReceita={true} alwaysShow/>
+        <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="calendar" isReceita={true} alwaysShow/>
       </div>
 
-      {/* Add entry - acima das tabelas com destaque */}
+      {/* Adicionar lançamento */}
       {!showAdd ? (
         <button onClick={()=>setShowAdd(true)} className="btn-hover"
-          style={{width:"100%",padding:"18px",
-          background:`${C.surface}`,
-          border:`2px dashed ${C.border}`,borderRadius:14,
-          color:C.textDim,fontSize:16,fontWeight:700,cursor:"pointer",
-          fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:10,
-          marginBottom:14,transition:"all .2s",letterSpacing:0.3}}>
-          <span style={{fontSize:22,lineHeight:1}}>＋</span> Adicionar Lançamento
+          style={{width:"100%",padding:"15px",background:C.card,border:"none",borderRadius:16,
+          color:C.blue,fontSize:17,fontWeight:500,cursor:"pointer",
+          fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+          marginBottom:16}}>
+          <Ico name="plus" size={18} color={C.blue} stroke={2.4}/> Adicionar Lançamento
         </button>
       ) : (
-        <div style={{background:C.card,border:`1px solid ${C.blue}44`,
-          borderRadius:16,padding:"20px",marginBottom:14}} className="fade-up">
+        <div style={{...glassCard(null,{marginBottom:16})}} className="fade-up">
 
-          {/* Header */}
-          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:18}}>
-            <span style={{fontSize:20}}>✏️</span>
-            <span style={{fontSize:15,color:C.text,fontWeight:800}}>Novo Lançamento</span>
+          {/* Cabeçalho do formulário: Cancelar · título · (vazio), como uma folha do iOS */}
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+            <button onClick={()=>{setShowAdd(false);setRepeat(false);}} className="btn-hover"
+              style={{background:"none",border:"none",color:C.blue,fontSize:16,cursor:"pointer",padding:0,fontFamily:"inherit"}}>
+              Cancelar
+            </button>
+            <span style={{fontSize:17,color:C.text,fontWeight:600}}>Novo Lançamento</span>
+            <span style={{width:62}}/>
           </div>
 
-          {/* Row 1: tipo + descrição + valor */}
-          <div className="add-form-row" style={{display:"flex",gap:12,flexWrap:"wrap",marginBottom:14}}>
-            <div style={{display:"flex",flexDirection:"column",gap:5}}>
-              <label style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.5}}>TIPO</label>
-              <select value={addType} onChange={e=>setAddType(e.target.value)} style={inp({cursor:"pointer",minWidth:140})}>
-                <option value="receita">💰 Receita</option>
-                <option value="despesa">💸 Despesa</option>
-                <option value="reserva">🏦 Reserva</option>
-              </select>
-            </div>
+          {/* Tipo: controle segmentado (Receita / Despesa / Reserva) */}
+          <div style={{display:"flex",background:C.surface,borderRadius:9,padding:2,marginBottom:14}}>
+            {[["receita","Receita"],["despesa","Despesa"],["reserva","Reserva"]].map(([v,l])=>(
+              <button key={v} onClick={()=>setAddType(v)}
+                style={{flex:1,border:"none",cursor:"pointer",borderRadius:7,padding:"7px 0",fontFamily:"inherit",
+                  fontSize:14,fontWeight:addType===v?600:400,
+                  background:addType===v?"#636366":"transparent",color:C.text,transition:"background .2s"}}>
+                {l}
+              </button>
+            ))}
+          </div>
 
-            <div style={{display:"flex",flexDirection:"column",gap:5,flex:1,minWidth:140}}>
-              <label style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.5}}>DESCRIÇÃO</label>
-              <div style={{display:"flex",alignItems:"center",gap:8,
-                background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"0 12px"}}>
-                <span style={{fontSize:20,flexShrink:0}}>{catIcon(desc)}</span>
+          {/* Descrição + valor */}
+          <div className="add-form-row" style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:14}}>
+            <div style={{display:"flex",flexDirection:"column",gap:6,flex:1,minWidth:140}}>
+              <label style={{fontSize:13,color:C.textDim}}>Descrição</label>
+              <div style={{display:"flex",alignItems:"center",gap:10,background:C.surface,borderRadius:10,padding:"0 10px"}}>
+                {desc && <Mono name={desc} color={addType==="receita"?C.green:addType==="despesa"?C.red:C.cyan} size={26}/>}
                 <input list={`nc-${addType}`} value={desc} onChange={e=>setDesc(e.target.value)}
                   placeholder={addType==="reserva"?"Ex: CDB, Amortização...":"Ex: Salário, Nubank..."}
                   style={{background:"transparent",border:"none",outline:"none",color:C.text,
-                    fontSize:14,fontFamily:"inherit",padding:"11px 0",flex:1}}/>
+                    fontSize:16,fontFamily:"inherit",padding:"11px 2px",flex:1,minWidth:0}}/>
                 <datalist id={`nc-${addType}`}>
                   {(addType==="reserva" ? reservaTypes : CATS[addType]).map(c=><option key={c} value={c}/>)}
                 </datalist>
               </div>
             </div>
 
-            <div style={{display:"flex",flexDirection:"column",gap:5}}>
-              <label style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.5}}>
-                VALOR PLANEJADO
-              </label>
-              <input type="number" value={val} onChange={e=>setVal(e.target.value)}
+            <div style={{display:"flex",flexDirection:"column",gap:6}}>
+              <label style={{fontSize:13,color:C.textDim}}>Valor planejado</label>
+              <input type="number" inputMode="decimal" value={val} onChange={e=>setVal(e.target.value)}
                 placeholder="R$ 0,00" style={inp({width:160})}
                 onKeyDown={e=>e.key==="Enter"&&!repeat&&add()}/>
             </div>
           </div>
 
-          {/* Row 2: repeat toggle */}
-          <div style={{background:C.surface,border:`1px solid ${repeat?C.purple+"55":C.border}`,
-            borderRadius:12,padding:"14px 16px",marginBottom:16,transition:"border-color .2s"}}>
-            <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:repeat?14:0}}>
-              {/* Toggle */}
-              <div onClick={()=>setRepeat(r=>!r)}
-                style={{width:44,height:24,borderRadius:99,cursor:"pointer",
-                  background:repeat?C.purple:"#1e2d3d",transition:"background .2s",
-                  position:"relative",flexShrink:0}}>
-                <div style={{position:"absolute",top:3,left:repeat?22:3,width:18,height:18,
-                  borderRadius:99,background:"white",transition:"left .2s",
-                  boxShadow:"0 1px 4px #0008"}}/>
-              </div>
+          {/* Repetir: linha com chave (switch) do iOS */}
+          <div style={{background:C.surface,borderRadius:12,padding:"12px 14px",marginBottom:16}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:repeat?14:0}}>
               <div>
-                <div style={{fontSize:14,color:repeat?C.purple:C.textMid,fontWeight:700,display:"flex",alignItems:"center",gap:6}}>
-                  🔁 Repetir lançamento
+                <div style={{fontSize:16,color:C.text,display:"flex",alignItems:"center",gap:8}}>
+                  <Ico name="repeat" size={16} color={C.purple}/> Repetir lançamento
                 </div>
-                <div style={{fontSize:12,color:C.textFaint}}>
+                <div style={{fontSize:13,color:C.textDim,marginTop:2}}>
                   Propagar {typeLabel} para os próximos meses
                 </div>
+              </div>
+              {/* Switch verde no padrão do iOS */}
+              <div onClick={()=>setRepeat(r=>!r)}
+                style={{width:51,height:31,borderRadius:99,cursor:"pointer",
+                  background:repeat?C.green:"#39393d",transition:"background .2s",
+                  position:"relative",flexShrink:0}}>
+                <div style={{position:"absolute",top:2,left:repeat?22:2,width:27,height:27,
+                  borderRadius:99,background:"white",transition:"left .2s",
+                  boxShadow:"0 2px 4px #0006"}}/>
               </div>
             </div>
 
             {repeat && (
-              <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"flex-end"}} className="fade-up">
-                {/* Radio: N meses ou todos */}
-                <div className="repeat-radios" style={{display:"flex",gap:10}}>
+              <div style={{display:"flex",gap:12,flexDirection:"column"}} className="fade-up">
+                {/* Modo: N meses ou todos (controle segmentado) */}
+                <div style={{display:"flex",background:C.card,borderRadius:9,padding:2}}>
                   {[
-                    {val:"months", label:"Próximos meses", ico:"📆"},
-                    {val:"forever",label:"Todos os meses restantes",ico:"♾️"},
+                    {val:"months", label:"Próximos meses"},
+                    {val:"forever",label:"Todos os meses restantes"},
                   ].map(opt=>(
-                    <div key={opt.val} onClick={()=>setRepeatMode(opt.val)}
-                      style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer",
-                        background:repeatMode===opt.val?`${C.purple}18`:C.card,
-                        border:`1px solid ${repeatMode===opt.val?C.purple:C.border}`,
-                        borderRadius:10,padding:"10px 14px",transition:"all .15s"}}>
-                      <div style={{width:16,height:16,borderRadius:99,
-                        border:`2px solid ${repeatMode===opt.val?C.purple:C.textDim}`,
-                        display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
-                        {repeatMode===opt.val && (
-                          <div style={{width:8,height:8,borderRadius:99,background:C.purple}}/>
-                        )}
-                      </div>
-                      <span style={{fontSize:13,color:repeatMode===opt.val?C.purple:C.textMid,fontWeight:600}}>
-                        {opt.ico} {opt.label}
-                      </span>
-                    </div>
+                    <button key={opt.val} onClick={()=>setRepeatMode(opt.val)}
+                      style={{flex:1,border:"none",cursor:"pointer",borderRadius:7,padding:"7px 8px",fontFamily:"inherit",
+                        fontSize:13,fontWeight:repeatMode===opt.val?600:400,
+                        background:repeatMode===opt.val?"#636366":"transparent",color:C.text}}>
+                      {opt.label}
+                    </button>
                   ))}
                 </div>
 
                 {repeatMode==="months" && (
-                  <div style={{display:"flex",flexDirection:"column",gap:5}}>
-                    <label style={{fontSize:12,color:C.textDim,fontWeight:700}}>QUANTOS MESES</label>
-                    <div style={{display:"flex",gap:6}}>
+                  <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                    <label style={{fontSize:13,color:C.textDim}}>Quantos meses</label>
+                    <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
                       {[1,2,3,4,5,6].filter(n=>n<=remainingMonths).map(n=>(
-                        <div key={n} onClick={()=>setRepeatCount(n)}
-                          style={{width:36,height:36,borderRadius:9,cursor:"pointer",
+                        <div key={n} onClick={()=>setRepeatCount(n)} className="num"
+                          style={{width:36,height:36,borderRadius:18,cursor:"pointer",
                             display:"flex",alignItems:"center",justifyContent:"center",
-                            fontSize:13,fontWeight:800,transition:"all .15s",
-                            background:repeatCount===n?C.purple:C.card,
-                            color:repeatCount===n?"white":C.textMid,
-                            border:`1px solid ${repeatCount===n?C.purple:C.border}`}}>
+                            fontSize:15,fontWeight:600,transition:"all .15s",
+                            background:repeatCount===n?C.blue:C.card,
+                            color:repeatCount===n?"#fff":C.textMid}}>
                           {n}
                         </div>
                       ))}
                       {remainingMonths>6 && (
                         <input type="number" value={repeatCount}
                           onChange={e=>setRepeatCount(Math.min(parseInt(e.target.value)||1,remainingMonths))}
-                          style={inp({width:64,padding:"6px 10px",fontSize:13})}
+                          style={inp({width:64,padding:"6px 10px",fontSize:15,background:C.card})}
                           min={1} max={remainingMonths}/>
                       )}
                     </div>
-                    <div style={{fontSize:11,color:C.textFaint}}>
+                    <div style={{fontSize:13,color:C.textDim}}>
                       Será adicionado em: {MONTHS.slice(monthIdx+1,monthIdx+1+repeatCount).join(", ")||"—"}
                     </div>
                   </div>
                 )}
 
                 {repeatMode==="forever" && remainingMonths>0 && (
-                  <div style={{fontSize:13,color:C.purple,fontWeight:700,
-                    background:C.purpleDim,border:`1px solid ${C.purple}33`,
-                    borderRadius:9,padding:"8px 14px",display:"flex",alignItems:"center",gap:6}}>
-                    ♾️ Será adicionado em todos os meses: {MONTHS.slice(monthIdx+1).join(", ")}
+                  <div style={{fontSize:13,color:C.textDim}}>
+                    Será adicionado em todos os meses: {MONTHS.slice(monthIdx+1).join(", ")}
                   </div>
                 )}
 
                 {remainingMonths===0 && (
-                  <div style={{fontSize:13,color:C.textDim,fontStyle:"italic"}}>
+                  <div style={{fontSize:13,color:C.textDim}}>
                     Dezembro é o último mês — sem meses seguintes para repetir.
                   </div>
                 )}
@@ -1297,43 +1270,27 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
             )}
           </div>
 
-          {/* Actions */}
-          <div style={{display:"flex",gap:10}}>
-            <button onClick={add} className="btn-hover"
-              style={{background:C.greenDim,border:`1px solid ${C.green}55`,borderRadius:11,
-              color:C.green,padding:"11px 22px",cursor:"pointer",fontFamily:"inherit",
-              fontSize:14,fontWeight:900,display:"flex",alignItems:"center",gap:8}}>
-              ✓ {repeat?"Adicionar e Repetir":"Adicionar"}
-            </button>
-            <button onClick={()=>{setShowAdd(false);setRepeat(false);}} className="btn-hover"
-              style={{background:"transparent",border:`1px solid ${C.border}`,borderRadius:11,
-              color:C.textMid,padding:"11px 16px",cursor:"pointer",fontFamily:"inherit",fontSize:14}}>
-              Cancelar
-            </button>
-          </div>
+          {/* Ação principal: botão azul preenchido de largura total */}
+          <button onClick={add} className="btn-hover"
+            style={{width:"100%",background:C.blue,border:"none",borderRadius:12,
+            color:"#fff",padding:"13px",cursor:"pointer",fontFamily:"inherit",
+            fontSize:17,fontWeight:600}}>
+            {repeat?"Adicionar e Repetir":"Adicionar"}
+          </button>
         </div>
       )}
 
-      {/* Tables */}
-      <div className="tables-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:14,alignItems:"start"}}>
+      {/* Tabelas de Receitas e Despesas */}
+      <div className="tables-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16,marginBottom:16,alignItems:"start"}}>
         {[
-          {type:"receita",label:"Receitas",ico:"💰",items:[...monthData.receitas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.green,tp:stats.tPR,ta:stats.tAR_only},
-          {type:"despesa",label:"Despesas",ico:"💸",items:[...monthData.despesas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.red,  tp:stats.tPE,ta:stats.tAE_only},
-        ].map(({type,label,ico,items,color,tp,ta})=>(
-          <div key={type} style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",minWidth:0}}>
-            {/* Cabeçalho: total realizado em destaque + plan.; botão "Ver ..." embaixo */}
-            <div style={{background:`${color}0d`,padding:"14px 16px",borderBottom:openTbl[type]?`1px solid ${C.border}`:"none"}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                <div style={{display:"flex",alignItems:"center",gap:8}}>
-                  <span style={{fontSize:20}}>{ico}</span>
-                  <span style={{color,fontSize:13,fontWeight:900,letterSpacing:0.5}}>{label.toUpperCase()}</span>
-                </div>
-                <CountBadge items={items} color={color} verbo={type==="receita"?"recebidas":"gastas"}/>
-              </div>
-              <div style={{marginTop:10}}>
-                <ToggleBtn open={openTbl[type]} onClick={()=>toggleTbl(type)} label={`Ver ${label.toLowerCase()}`}/>
-              </div>
-            </div>
+          {type:"receita",label:"Receitas",ico:"income",items:[...monthData.receitas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.green},
+          {type:"despesa",label:"Despesas",ico:"expense",items:[...monthData.despesas].sort((a,b)=>(b.actual??b.planned)-(a.actual??a.planned)),color:C.red},
+        ].map(({type,label,ico,items,color})=>(
+          <div key={type} style={{background:C.card,borderRadius:22,overflow:"hidden",minWidth:0}}>
+            {/* Cabeçalho: contador de linhas realizadas; botão "Ver ..." embaixo */}
+            <SectionHead icon={ico} color={color} title={label}
+              right={<CountBadge items={items} color={color} verbo={type==="receita"?"recebidas":"gastas"}/>}
+              open={openTbl[type]} onToggle={()=>toggleTbl(type)} toggleLabel={`Ver ${label.toLowerCase()}`}/>
             {/* Tabela só aparece com o bloco aberto */}
             {openTbl[type] && <table className="entry-table" style={{width:"100%",borderCollapse:"collapse",tableLayout:"fixed"}}>
               <colgroup>
@@ -1341,19 +1298,16 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                 <col className="entry-col-real" style={{width:"25%"}}/><col className="entry-col-status" style={{width:"19%"}}/>
               </colgroup>
               <thead>
-                <tr style={{background:"#05080f"}}>
-                  {[["Item",""],["Planejado","col-planejado"],["Realizado",""],["Status","col-status"]].map(([h,cls])=>(
-                    <th key={h} className={cls} style={{padding:"9px 12px",textAlign:"left",fontSize:11,
-                      color:C.textDim,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase"}}>{h}</th>
+                <tr>
+                  {[["Item",""],["Planejado","col-planejado"],["Realizado",""],["Status","col-status"]].map(([h,cls],i)=>(
+                    <th key={h} className={cls} style={{padding:i===0?"10px 16px 8px":"10px 8px 8px",textAlign:"left",fontSize:13,
+                      color:C.textDim,fontWeight:400}}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {items.length===0 && (
-                  <tr><td colSpan={4} style={{padding:"28px 12px",textAlign:"center"}}>
-                    <div style={{fontSize:32,marginBottom:8}}>📭</div>
-                    <div style={{color:C.textFaint,fontSize:13,fontStyle:"italic"}}>Nenhum lançamento</div>
-                  </td></tr>
+                  <tr><td colSpan={4}><EmptyState text="Nenhum lançamento"/></td></tr>
                 )}
                 {items.map(entry=>(
                   <EntryRow key={entry.id} entry={entry} type={type}
@@ -1392,11 +1346,11 @@ function AnnualView({ yearData, year, allData }) {
   const sum = (fn, filter=()=>true) => rows.filter(r=>filter(r.i)).reduce((s,r)=>s+(fn(r)||0),0);
   const metrics = [
     // goodIfAbove: receita e reserva são boas acima do plano; despesa é boa abaixo
-    { key:"rec", label:"Receitas", ico:"💰", color:C.green, goodIfAbove:true,
+    { key:"rec", label:"Receitas", ico:"income", color:C.green, goodIfAbove:true,
       real:sum(r=>r.tAR), planAno:sum(r=>r.tPR), planPeriodo:sum(r=>r.tPR,isPast) },
-    { key:"desp", label:"Despesas", ico:"💸", color:C.red, goodIfAbove:false,
+    { key:"desp", label:"Despesas", ico:"expense", color:C.red, goodIfAbove:false,
       real:sum(r=>r.tAE), planAno:sum(r=>r.tPE), planPeriodo:sum(r=>r.tPE,isPast) },
-    { key:"res", label:"Reservas", ico:"🏦", color:C.cyan, goodIfAbove:true,
+    { key:"res", label:"Reservas", ico:"bank", color:C.cyan, goodIfAbove:true,
       real:sum(r=>r.tAV), planAno:sum(r=>r.tPV), planPeriodo:sum(r=>r.tPV,isPast) },
   ];
 
@@ -1423,19 +1377,24 @@ function AnnualView({ yearData, year, allData }) {
   const ccCats=Object.entries(ccByCategory)
     .sort((a,b)=>b[1]-a[1])
     .map(([cat,val])=>({cat,val,pct:ccTotal>0?((val/ccTotal)*100):0}));
-  const catColors=[C.blue,C.purple,"#fb923c","#fbbf24","#e879f9","#34d399","#f472b6","#a78bfa","#60a5fa","#4ade80"];
+  // Cores do sistema iOS para as categorias do cartão
+  const catColors=[C.blue,C.purple,C.orange,C.yellow,"#ff375f",C.green,C.cyan,"#5e5ce6","#ac8e68","#30b0c7"];
+  // Título de cartão no padrão iOS (ícone + título)
+  const CardTitle = ({icon,color,children,right}) => (
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:14,flexWrap:"wrap"}}>
+      <div style={{display:"flex",alignItems:"center",gap:12}}>
+        <IconTile name={icon} color={color}/>
+        <span style={{fontSize:17,color:C.text,fontWeight:600}}>{children}</span>
+      </div>
+      {right}
+    </div>
+  );
 
   return (
     <div className="fade-up">
       {/* ── Bloco único: Receitas, Despesas e Reservas (realizado × planejado) ── */}
-      <div style={{...glassCard(C.green,{marginBottom:22})}}>
-        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16}}>
-          <div style={{width:36,height:36,borderRadius:11,background:`${C.green}25`,
-            display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>📈</div>
-          <span style={{fontSize:12,color:C.green,fontWeight:800,letterSpacing:1,textTransform:"uppercase"}}>
-            Realizado no ano · {year}
-          </span>
-        </div>
+      <div style={{...glassCard(null,{marginBottom:16})}}>
+        <CardTitle icon="trend" color={C.green}>Realizado no ano · {year}</CardTitle>
         {/* 3 colunas no computador, empilhado no celular */}
         <div style={{display:"grid",gridTemplateColumns:isMobile?"1fr":"repeat(3,minmax(0,1fr))",gap:isMobile?0:16}}>
           {metrics.map((m,idx)=>{
@@ -1449,24 +1408,27 @@ function AnnualView({ yearData, year, allData }) {
                 borderTop:isMobile&&idx>0?`1px solid ${C.border}`:"none",
                 borderLeft:!isMobile&&idx>0?`1px solid ${C.border}`:"none",
                 paddingLeft:!isMobile&&idx>0?16:0}}>
-                <div style={{fontSize:12,color:C.textDim,fontWeight:800,letterSpacing:0.8,marginBottom:6}}>
-                  {m.ico} {m.label.toUpperCase()}
+                <div style={{fontSize:15,color:C.textDim,marginBottom:4,display:"flex",alignItems:"center",gap:6}}>
+                  <Ico name={m.ico} size={15} color={m.color}/> {m.label}
                 </div>
                 {/* Realizado até agora em destaque */}
-                <div className="card-value" style={{fontSize:30,fontWeight:900,lineHeight:1.1,color:m.color,
-                  textShadow:`0 0 20px ${m.color}44`}}>{fmt(m.real)}</div>
+                <div className="card-value num" style={{fontSize:30,fontWeight:700,lineHeight:1.1,color:C.text,letterSpacing:-0.3}}>
+                  {fmt(m.real)}
+                </div>
                 {/* Planejado no ano + % atingido + sinal do período */}
-                <div style={{fontSize:13,color:C.textMid,fontWeight:600,marginTop:8,display:"flex",
-                  alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                  <span>Planejado ano: <span style={{color:C.textDim,fontWeight:800}}>{fmt(m.planAno)}</span></span>
-                  <span style={{color:ok?C.green:C.red,fontWeight:800,whiteSpace:"nowrap"}}
+                <div style={{fontSize:14,color:C.textDim,marginTop:6,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                  <span>Planejado ano <span className="num" style={{color:C.textMid}}>{fmt(m.planAno)}</span></span>
+                  <span className="num" style={{color:semPlano?C.textDim:ok?C.green:C.red,fontWeight:600,whiteSpace:"nowrap",
+                    display:"inline-flex",alignItems:"center",gap:4}}
                     title={`Planejado até agora: ${fmt(m.planPeriodo)}`}>
-                    ({pctAno.toFixed(0)}%) {semPlano ? "➖" : ok ? "✅" : "⚠️"}
+                    ({pctAno.toFixed(0)}%)
+                    {/* Sinal: dentro (✓ verde) ou fora (! vermelho) do planejado para o período */}
+                    {!semPlano && <Ico name={ok?"check":"alert"} size={14} color={ok?C.green:C.red} stroke={2.4}/>}
                   </span>
                 </div>
                 {/* Referência do período, para entender o sinal */}
                 {!semPlano && (
-                  <div style={{fontSize:11,color:C.textFaint,marginTop:3}}>
+                  <div className="num" style={{fontSize:12,color:C.textFaint,marginTop:3}}>
                     plan. até agora {fmt(m.planPeriodo)}
                   </div>
                 )}
@@ -1476,63 +1438,53 @@ function AnnualView({ yearData, year, allData }) {
         </div>
       </div>
 
-      <div style={{marginBottom:18}}>
-        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"18px 20px"}}>
-          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14}}>
-            <span style={{fontSize:20}}>📈</span>
-            <span style={{fontSize:12,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>Saldo Acumulado</span>
-          </div>
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={areaData} margin={{top:4,right:4,left:0,bottom:0}}>
-              <defs>
-                <linearGradient id="gP" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={C.blue} stopOpacity={0.3}/><stop offset="95%" stopColor={C.blue} stopOpacity={0}/>
-                </linearGradient>
-                <linearGradient id="gA" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor={C.purple} stopOpacity={0.3}/><stop offset="95%" stopColor={C.purple} stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#0a1628"/>
-              <XAxis dataKey="name" tick={isMobile?false:{fill:C.textDim,fontSize:12}} axisLine={false} tickLine={false}/>
-              <YAxis tick={{fill:C.textDim,fontSize:11}} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
-              <ReferenceLine y={0} stroke={C.border} strokeDasharray="3 3"/>
-              {/* Tooltip ignora meses futuros sem "Acum. Real." */}
-              <Tooltip formatter={v=>v==null?"—":fmt(v)} contentStyle={{background:C.card,border:`1px solid ${C.border}`,borderRadius:10,fontSize:13}}/>
-              <Legend iconType="circle" wrapperStyle={{fontSize:12,color:C.textMid}}/>
-              <Area type="monotone" dataKey="Acum. Plan." stroke={C.blue} fill="url(#gP)" strokeWidth={2} strokeDasharray="5 5" dot={false}/>
-              {/* connectNulls=false: a linha termina no mês corrente */}
-              <Area type="monotone" dataKey="Acum. Real." stroke={C.purple} fill="url(#gA)" strokeWidth={2}
-                dot={{r:3,fill:C.purple}} connectNulls={false}/>
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+      {/* ── Saldo Acumulado (gráfico) ── */}
+      <div style={{...glassCard(null,{marginBottom:16})}}>
+        <CardTitle icon="chart" color={C.purple}>Saldo Acumulado</CardTitle>
+        <ResponsiveContainer width="100%" height={200}>
+          <AreaChart data={areaData} margin={{top:4,right:4,left:0,bottom:0}}>
+            <defs>
+              <linearGradient id="gP" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={C.blue} stopOpacity={0.18}/><stop offset="95%" stopColor={C.blue} stopOpacity={0}/>
+              </linearGradient>
+              <linearGradient id="gA" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={C.purple} stopOpacity={0.25}/><stop offset="95%" stopColor={C.purple} stopOpacity={0}/>
+              </linearGradient>
+            </defs>
+            <CartesianGrid vertical={false} stroke={C.border} strokeOpacity={0.6}/>
+            <XAxis dataKey="name" tick={isMobile?false:{fill:C.textDim,fontSize:12}} axisLine={false} tickLine={false}/>
+            <YAxis tick={{fill:C.textDim,fontSize:11}} tickFormatter={fmtK} axisLine={false} tickLine={false} width={44}/>
+            <ReferenceLine y={0} stroke={C.textFaint}/>
+            {/* Tooltip ignora meses futuros sem "Acum. Real." */}
+            <Tooltip formatter={v=>v==null?"—":fmt(v)} cursor={{stroke:C.textFaint}}
+              contentStyle={{background:"#2c2c2e",border:"none",borderRadius:12,fontSize:13,color:C.text}}
+              labelStyle={{color:C.textDim}}/>
+            <Legend iconType="circle" iconSize={8} wrapperStyle={{fontSize:13,color:C.textDim}}/>
+            <Area type="monotone" dataKey="Acum. Plan." stroke={C.blue} fill="url(#gP)" strokeWidth={2} strokeDasharray="4 4" dot={false}/>
+            {/* connectNulls=false: a linha termina no mês corrente */}
+            <Area type="monotone" dataKey="Acum. Real." stroke={C.purple} fill="url(#gA)" strokeWidth={2.5}
+              dot={{r:3,fill:C.purple,strokeWidth:0}} connectNulls={false}/>
+          </AreaChart>
+        </ResponsiveContainer>
       </div>
 
       {/* ── Resumo Mensal: fechado por padrão, abre com "Ver mais" ── */}
-      <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden"}}>
-        <div style={{padding:"14px 16px",borderBottom:showResumo?`1px solid ${C.border}`:"none",
-          display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            <span style={{fontSize:20}}>📋</span>
-            <span style={{fontSize:12,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>
-              Resumo Mensal
-            </span>
+      <div style={{background:C.card,borderRadius:22,overflow:"hidden"}}>
+        <div style={{padding:"16px 16px",borderBottom:showResumo?`1px solid ${C.border}`:"none"}}>
+          <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:12}}>
+            <IconTile name="list" color={C.orange}/>
+            <span style={{fontSize:17,color:C.text,fontWeight:600}}>Resumo Mensal</span>
           </div>
-          <button onClick={()=>setShowResumo(s=>!s)} className="btn-hover"
-            style={{background:C.blueDim,border:`1px solid ${C.blue}44`,borderRadius:9,
-            color:C.blue,padding:"7px 13px",cursor:"pointer",fontSize:13,fontWeight:800,
-            display:"flex",alignItems:"center",gap:5}}>
-            {showResumo?"▲ Recolher":"▼ Ver mais"}
-          </button>
+          <ToggleBtn open={showResumo} onClick={()=>setShowResumo(s=>!s)} label="Ver mais"/>
         </div>
         {showResumo && (
           // Tabela sem largura mínima: cabe na tela do celular (nome do mês abreviado)
           <table style={{width:"100%",borderCollapse:"collapse",tableLayout:"auto"}}>
             <thead>
-              <tr style={{background:"#05080f"}}>
-                {["📅 Mês","Saldo Real.","💸 Gastos"].map(h=>(
-                  <th key={h} style={{padding:isMobile?"10px 10px":"11px 14px",textAlign:"left",fontSize:11,
-                    color:C.textDim,fontWeight:700,letterSpacing:0.6,whiteSpace:"nowrap"}}>{h}</th>
+              <tr>
+                {["Mês","Saldo Real.","Gastos"].map((h,i)=>(
+                  <th key={h} style={{padding:i===0?"10px 16px 8px":"10px 8px 8px",textAlign:"left",fontSize:13,
+                    color:C.textDim,fontWeight:400,whiteSpace:"nowrap"}}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -1542,21 +1494,20 @@ function AnnualView({ yearData, year, allData }) {
                 // Saldo Real. = Receitas realizadas − Despesas realizadas (sem reservas)
                 const saldoReal = r.tAR - r.tAE;
                 const colVal  = isFuture ? C.textFaint : (saldoReal>=0 ? C.green : C.red);
-                const pad = isMobile?"11px 10px":"12px 14px";
                 return (
-                  <tr key={i} className="row-hover" style={{borderBottom:`1px solid ${C.border}1a`,
-                    opacity: isFuture ? 0.55 : 1}}>
-                    <td style={{padding:pad,color:isFuture?C.textDim:C.text,fontWeight:700,fontSize:14,whiteSpace:"nowrap"}}>
+                  <tr key={i} className="row-hover" style={{borderTop:`1px solid ${C.border}`,
+                    opacity: isFuture ? 0.5 : 1}}>
+                    <td style={{padding:"12px 16px",color:isFuture?C.textDim:C.text,fontSize:16,whiteSpace:"nowrap"}}>
                       {isMobile?MONTHS[i]:MONTHS_FULL[i]}
-                      {isFuture && <span style={{fontSize:10,color:C.textFaint,marginLeft:6}}>planejado</span>}
+                      {isFuture && <span style={{fontSize:12,color:C.textFaint,marginLeft:6}}>planejado</span>}
                     </td>
-                    <td style={{padding:pad,fontSize:14,fontWeight:700,color:colVal,whiteSpace:"nowrap"}}>{fmt(saldoReal)}</td>
-                    <td style={{padding:pad}}>
+                    <td className="num" style={{padding:"12px 8px",fontSize:16,fontWeight:600,color:colVal,whiteSpace:"nowrap"}}>{fmt(saldoReal)}</td>
+                    <td style={{padding:"12px 16px 12px 8px"}}>
                       {isFuture
-                        ? <span style={{color:C.textFaint,fontSize:12}}>—</span>
+                        ? <span style={{color:C.textFaint,fontSize:13}}>—</span>
                         : r.tPE>0
                           ? <StatusPill actual={r.tAE} planned={r.tPE} isReceita={false}/>
-                          : <span style={{color:C.border,fontSize:12}}>—</span>}
+                          : <span style={{color:C.textFaint,fontSize:13}}>—</span>}
                     </td>
                   </tr>
                 );
@@ -1568,53 +1519,36 @@ function AnnualView({ yearData, year, allData }) {
 
       {/* ── Acumulado por Categoria — Cartão de Crédito ── */}
       {ccCats.length>0&&(
-        <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginTop:18}}>
-          <div style={{padding:"14px 20px",borderBottom:`1px solid ${C.border}`,
-            display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10}}>
-            <div style={{display:"flex",alignItems:"center",gap:8}}>
-              <span style={{fontSize:20}}>💳</span>
-              <span style={{fontSize:12,color:C.textMid,fontWeight:800,letterSpacing:0.6,textTransform:"uppercase"}}>
-                Cartão de Crédito — Gastos por Categoria no Ano
-              </span>
-            </div>
-            <div style={{display:"flex",alignItems:"center",gap:10}}>
-              <span style={{fontSize:12,color:C.textDim,fontWeight:600}}>Total:</span>
-              <span style={{fontSize:18,fontWeight:900,color:C.red}}>{fmt(ccTotal)}</span>
-            </div>
-          </div>
-          <div style={{padding:"18px 20px",display:"flex",flexDirection:"column",gap:14}}>
+        <div style={{...glassCard(null,{marginTop:16})}}>
+          <CardTitle icon="card" color={C.blue}
+            right={<span className="num" style={{fontSize:17,fontWeight:600,color:C.text}}>{fmt(ccTotal)}</span>}>
+            Cartão por categoria
+          </CardTitle>
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
             {ccCats.map(({cat,val,pct},idx)=>{
               const color=catColors[idx%catColors.length];
               return (
                 <div key={cat}>
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-                    <div style={{display:"flex",alignItems:"center",gap:8}}>
-                      <div style={{width:10,height:10,borderRadius:99,background:color,flexShrink:0}}/>
-                      <span style={{fontSize:14,color:C.textMid,fontWeight:600}}>{cat}</span>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:6,gap:10}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                      <div style={{width:8,height:8,borderRadius:4,background:color,flexShrink:0}}/>
+                      <span style={{fontSize:15,color:C.text,wordBreak:"break-word"}}>{cat}</span>
                     </div>
-                    <div style={{display:"flex",alignItems:"center",gap:14}}>
-                      <span style={{fontSize:13,color:C.textDim,fontWeight:700,
-                        background:`${color}18`,border:`1px solid ${color}33`,
-                        borderRadius:99,padding:"2px 10px"}}>
-                        {pct.toFixed(0)}%
-                      </span>
-                      <span style={{fontSize:15,fontWeight:900,color:C.red,minWidth:90,textAlign:"right"}}>
+                    <div style={{display:"flex",alignItems:"baseline",gap:10,flexShrink:0}}>
+                      <span className="num" style={{fontSize:13,color:C.textDim}}>{pct.toFixed(0)}%</span>
+                      <span className="num" style={{fontSize:15,fontWeight:600,color:C.text,minWidth:80,textAlign:"right"}}>
                         {fmt(val)}
                       </span>
                     </div>
                   </div>
-                  <div style={{background:"#050a12",borderRadius:99,height:7,overflow:"hidden"}}>
-                    <div style={{width:`${pct}%`,
-                      background:`linear-gradient(90deg,${color}88,${color})`,
-                      height:"100%",borderRadius:99,
-                      transition:"width .65s cubic-bezier(.4,0,.2,1)",
-                      boxShadow:`0 0 8px ${color}44`}}/>
+                  <div style={{background:C.surface,borderRadius:99,height:6,overflow:"hidden"}}>
+                    <div style={{width:`${pct}%`,background:color,height:"100%",borderRadius:99,
+                      transition:"width .65s cubic-bezier(.4,0,.2,1)"}}/>
                   </div>
                 </div>
               );
             })}
           </div>
-
         </div>
       )}
     </div>
@@ -1622,11 +1556,21 @@ function AnnualView({ yearData, year, allData }) {
 }
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
+// Mês que o app abre: a partir do dia 24 (virada do cartão de crédito) abre no mês
+// seguinte; em dezembro, vira para janeiro do ano seguinte.
+const CC_TURN_DAY = 24;
+function openingMonth(d = new Date()) {
+  let y = d.getFullYear(), m = d.getMonth();
+  if (d.getDate() >= CC_TURN_DAY) { m += 1; if (m > 11) { m = 0; y += 1; } }
+  return { y, m };
+}
+
 export default function App() {
   const today = new Date();
+  const start = openingMonth(today);                  // mês/ano de abertura
   const [view,setView]     = useState("month");
-  const [year,setYear]     = useState(today.getFullYear());
-  const [month,setMonth]   = useState(today.getMonth());
+  const [year,setYear]     = useState(start.y);
+  const [month,setMonth]   = useState(start.m);
   const [data,setData]     = useState({});
   const [loaded,setLoaded] = useState(false);
 
@@ -1712,98 +1656,93 @@ useEffect(() => {
   const {cumPlanned,cumActual} = calcCumulativeAll(data,year,month);
   const reserveAcum = reserveBalances(data,year,month);
 
+  // Seletor de ano: chevrons azuis em volta do ano (estilo iOS)
+  const YearPicker = ({size=17}) => (
+    <div style={{display:"flex",alignItems:"center",gap:6}}>
+      <button onClick={()=>setYear(y=>y-1)} className="btn-hover" aria-label="Ano anterior"
+        style={{background:"none",border:"none",cursor:"pointer",padding:4,display:"flex"}}>
+        <Ico name="left" size={20} color={C.blue} stroke={2.4}/>
+      </button>
+      <span className="num" style={{color:C.text,fontWeight:600,fontSize:size,minWidth:46,textAlign:"center"}}>{year}</span>
+      <button onClick={()=>setYear(y=>y+1)} className="btn-hover" aria-label="Próximo ano"
+        style={{background:"none",border:"none",cursor:"pointer",padding:4,display:"flex"}}>
+        <Ico name="right" size={20} color={C.blue} stroke={2.4}/>
+      </button>
+    </div>
+  );
+
   if(!loaded) return(
     <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
-      height:"100vh",background:C.bg,gap:16}}>
-      <div style={{fontSize:52,animation:"pulse 1.5s infinite"}}>💰</div>
-      <div style={{color:C.textDim,fontFamily:"monospace",fontSize:16,letterSpacing:2,fontWeight:700}}>CARREGANDO…</div>
+      height:"100vh",background:C.bg,gap:14,fontFamily:FONT}}>
+      <div style={{animation:"pulse 1.5s infinite"}}><IconTile name="wallet" color={C.green} size={56}/></div>
+      <div style={{color:C.textDim,fontSize:15}}>Carregando…</div>
     </div>
   );
 
   return (
     <>
       <style>{STYLES}</style>
-      <div style={{minHeight:"100vh",background:C.bg,
-        fontFamily:"'DM Mono','IBM Plex Mono','Courier New',monospace",
+      <div style={{minHeight:"100vh",background:C.bg,fontFamily:FONT,
         color:C.text,boxSizing:"border-box"}}>
 
-        {/* ── Header ── */}
-        <div style={{background:`${C.surface}f2`,borderBottom:`1px solid ${C.border}`,
-          padding:"0 20px",position:"sticky",top:0,zIndex:200,
-          display:"flex",alignItems:"center",gap:14,height:60,backdropFilter:"blur(14px)"}}>
+        {/* ── Barra superior translúcida (como a barra de navegação do iOS) ── */}
+        <div style={{background:"rgba(0,0,0,0.72)",backdropFilter:"saturate(180%) blur(20px)",
+          WebkitBackdropFilter:"saturate(180%) blur(20px)",borderBottom:`0.5px solid ${C.border}`,
+          padding:"0 16px",position:"sticky",top:0,zIndex:200,
+          display:"flex",alignItems:"center",gap:12,height:56}}>
           <div style={{display:"flex",alignItems:"center",gap:10}}>
-            <div style={{width:36,height:36,borderRadius:11,
-              background:"linear-gradient(135deg,#4ade80,#3b82f6)",
-              display:"flex",alignItems:"center",justifyContent:"center",
-              fontSize:19,boxShadow:"0 4px 14px #4ade8055"}}>💰</div>
+            <IconTile name="wallet" color={C.green} size={32}/>
             <div>
-              <div style={{fontWeight:900,fontSize:16,color:C.text,letterSpacing:-0.5,lineHeight:1.1}}>FLUXO</div>
-              <div style={{fontSize:10,color:C.textFaint,fontWeight:800,letterSpacing:1.5}}>CAIXA PESSOAL</div>
+              <div style={{fontWeight:700,fontSize:17,color:C.text,lineHeight:1.1}}>Fluxo</div>
+              <div style={{fontSize:12,color:C.textDim}}>Caixa pessoal</div>
             </div>
           </div>
           <div style={{flex:1}}/>
-          {/* Year */}
-          <div className="header-year" style={{display:"flex",alignItems:"center",gap:8,background:C.card,
-            border:`1px solid ${C.border}`,borderRadius:12,padding:"5px 12px"}}>
-            <button onClick={()=>setYear(y=>y-1)} className="btn-hover"
-              style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:20,padding:"0 2px"}}>‹</button>
-            <span style={{color:C.text,fontWeight:900,fontSize:16,minWidth:42,textAlign:"center"}}>{year}</span>
-            <button onClick={()=>setYear(y=>y+1)} className="btn-hover"
-              style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:20,padding:"0 2px"}}>›</button>
-          </div>
-          {/* View toggle */}
-          <div style={{display:"flex",background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:3}}>
-            {[["month","📅 Mensal"],["annual","📊 Anual"]].map(([v,l])=>(
-              <button key={v} onClick={()=>setView(v)} className="btn-hover" style={{
-                background:view===v?`${C.green}20`:"transparent",
-                border:view===v?`1px solid ${C.green}44`:"1px solid transparent",
-                color:view===v?C.green:C.textDim,
-                borderRadius:9,padding:"7px 14px",cursor:"pointer",
-                fontFamily:"inherit",fontSize:12,fontWeight:800,letterSpacing:0.3,transition:"all .2s"
+          {/* Ano (computador) */}
+          <div className="header-year"><YearPicker/></div>
+          {/* Controle segmentado Mensal / Anual */}
+          <div style={{display:"flex",background:"#767680",backgroundColor:"rgba(118,118,128,0.24)",borderRadius:9,padding:2}}>
+            {[["month","Mensal"],["annual","Anual"]].map(([v,l])=>(
+              <button key={v} onClick={()=>setView(v)} style={{
+                background:view===v?"#636366":"transparent",border:"none",
+                color:C.text,borderRadius:7,padding:"6px 14px",cursor:"pointer",
+                fontFamily:"inherit",fontSize:14,fontWeight:view===v?600:400,transition:"background .2s"
               }}>{l}</button>
             ))}
           </div>
         </div>
 
-        {/* ── Month tabs ── */}
+        {/* ── Meses ── */}
         {view==="month" && (
-          <div style={{background:`${C.surface}dd`,borderBottom:`1px solid ${C.border}`,scrollbarWidth:"none"}}>
-            {/* Year selector — mobile only */}
-            <div className="mobile-year-row" style={{display:"none",alignItems:"center",justifyContent:"center",
-              gap:8,padding:"8px 20px 0",borderBottom:`1px solid ${C.border}22`}}>
-              <button onClick={()=>setYear(y=>y-1)} className="btn-hover"
-                style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:22,padding:"0 4px",lineHeight:1}}>‹</button>
-              <span style={{color:C.text,fontWeight:900,fontSize:15,minWidth:46,textAlign:"center"}}>{year}</span>
-              <button onClick={()=>setYear(y=>y+1)} className="btn-hover"
-                style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:22,padding:"0 4px",lineHeight:1}}>›</button>
+          <div style={{borderBottom:`0.5px solid ${C.border}`,background:C.bg}}>
+            {/* Ano — só no celular */}
+            <div className="mobile-year-row" style={{display:"none",alignItems:"center",justifyContent:"center",padding:"8px 16px 0"}}>
+              <YearPicker/>
             </div>
-            <div style={{display:"flex",overflowX:"auto",padding:"0 20px",scrollbarWidth:"none"}}>
+            {/* Meses em cápsulas roláveis; o selecionado fica destacado */}
+            <div style={{display:"flex",overflowX:"auto",padding:"10px 12px 12px",gap:4,scrollbarWidth:"none"}}>
             {MONTHS.map((m,i)=>{
               const s=calcMonthForDisplay(yd.months[i]||emptyMonth(), year, i);
               const hasData=(yd.months[i]?.receitas?.length||0)+(yd.months[i]?.despesas?.length||0)+(yd.months[i]?.reservas?.length||0)>0;
               const isActive=month===i;
-              const isToday=i===today.getMonth()&&year===today.getFullYear();
+              const isToday=i===today.getMonth()&&year===today.getFullYear();   // mês do calendário
               return (
                 <button key={i} onClick={()=>setMonth(i)} className="btn-hover" style={{
-                  background:isActive?`${C.green}0e`:"transparent",border:"none",
-                  borderBottom:isActive?`2px solid ${C.green}`:"2px solid transparent",
-                  color:isActive?C.green:C.textFaint,
-                  padding:"10px 14px",cursor:"pointer",fontFamily:"inherit",
-                  fontSize:11,fontWeight:isActive?900:600,letterSpacing:0.5,
-                  display:"flex",flexDirection:"column",alignItems:"center",gap:3,
-                  transition:"all .2s",minWidth:54,flexShrink:0,position:"relative"
+                  background:isActive?C.card:"transparent",border:"none",borderRadius:14,
+                  color:isActive?C.text:C.textDim,
+                  padding:"8px 12px",cursor:"pointer",fontFamily:"inherit",
+                  fontSize:15,fontWeight:isActive?600:400,
+                  display:"flex",flexDirection:"column",alignItems:"center",gap:2,
+                  transition:"background .2s",minWidth:56,flexShrink:0,position:"relative"
                 }}>
-                  {isToday&&<span style={{position:"absolute",top:5,right:5,width:5,height:5,
-                    borderRadius:99,background:C.green,animation:"glow 2s infinite"}}/>}
+                  {/* Ponto azul no mês do calendário */}
+                  {isToday&&<span style={{position:"absolute",top:6,right:8,width:5,height:5,borderRadius:3,background:C.blue}}/>}
                   {m}
-                  {hasData&&(
-                    <span style={{fontSize:10,fontWeight:800,
-                      color:s.actual>=0?C.green:C.red,
-                      background:s.actual>=0?C.greenDim:C.redDim,
-                      borderRadius:99,padding:"1px 6px"}}>
-                      {s.actual>=0?"+":""}{fmtK(s.actual)}
-                    </span>
-                  )}
+                  {/* Saldo realizado do mês */}
+                  <span className="num" style={{fontSize:11,fontWeight:500,minHeight:13,
+                    color:!hasData?"transparent":s.actual>=0?C.green:C.red}}>
+                    {hasData ? `${s.actual>=0?"+":""}${fmtK(s.actual)}` : "·"}
+                  </span>
                 </button>
               );
             })}
@@ -1811,23 +1750,16 @@ useEffect(() => {
           </div>
         )}
 
-        {/* ── Content ── */}
-        <div className="content-pad" style={{padding:"24px 20px",maxWidth:1100,margin:"0 auto"}}>
+        {/* ── Conteúdo ── */}
+        <div className="content-pad" style={{padding:"20px 16px 40px",maxWidth:1100,margin:"0 auto"}}>
           {view==="month" ? (
             <>
-              <div className="month-title-block" style={{display:"flex",alignItems:"center",gap:14,marginBottom:22}}>
-                <div style={{width:44,height:44,borderRadius:13,
-                  background:`linear-gradient(135deg,${C.green}30,${C.blue}20)`,
-                  border:`1px solid ${C.green}30`,
-                  display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>📅</div>
-                <div>
-                  <h2 style={{margin:0,fontSize:22,fontWeight:900,color:C.text,letterSpacing:-0.5}}>
-                    {MONTHS_FULL[month]} {year}
-                  </h2>
-                  <span style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.8}}>
-                    PLANEJADO & REALIZADO
-                  </span>
-                </div>
+              {/* Título grande (Large Title do iOS) */}
+              <div className="month-title-block" style={{marginBottom:18}}>
+                <h2 style={{margin:0,fontSize:34,fontWeight:700,color:C.text,letterSpacing:-0.6,lineHeight:1.1}}>
+                  {MONTHS_FULL[month]} <span style={{color:C.textDim,fontWeight:600}}>{year}</span>
+                </h2>
+                <div style={{fontSize:15,color:C.textDim,marginTop:4}}>Planejado e realizado</div>
               </div>
               <MonthPanel
                 key={`${year}-${month}`}
@@ -1848,29 +1780,16 @@ useEffect(() => {
             </>
           ) : (
             <>
-              <div className="month-title-block" style={{display:"flex",alignItems:"center",gap:14,marginBottom:22}}>
-                <div style={{width:44,height:44,borderRadius:13,
-                  background:`linear-gradient(135deg,${C.purple}30,${C.blue}20)`,
-                  border:`1px solid ${C.purple}30`,
-                  display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>📊</div>
-                <div style={{flex:1,minWidth:0}}>
-                  <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-                    <h2 style={{margin:0,fontSize:22,fontWeight:900,color:C.text,letterSpacing:-0.5}}>
-                      Visão Anual — {year}
-                    </h2>
-                    {/* Year controls — annual view mobile only */}
-                    <div className="mobile-annual-year" style={{display:"none",alignItems:"center",gap:4,
-                      background:C.card,border:`1px solid ${C.border}`,borderRadius:10,padding:"3px 8px"}}>
-                      <button onClick={()=>setYear(y=>y-1)} className="btn-hover"
-                        style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:20,padding:"0 2px",lineHeight:1}}>‹</button>
-                      <button onClick={()=>setYear(y=>y+1)} className="btn-hover"
-                        style={{background:"none",border:"none",color:C.textMid,cursor:"pointer",fontSize:20,padding:"0 2px",lineHeight:1}}>›</button>
-                    </div>
-                  </div>
-                  <span style={{fontSize:12,color:C.textDim,fontWeight:700,letterSpacing:0.8}}>
-                    RESUMO & PROJEÇÕES
-                  </span>
+              <div className="month-title-block" style={{marginBottom:18,display:"flex",alignItems:"flex-end",
+                justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+                <div>
+                  <h2 style={{margin:0,fontSize:34,fontWeight:700,color:C.text,letterSpacing:-0.6,lineHeight:1.1}}>
+                    Visão Anual <span style={{color:C.textDim,fontWeight:600}}>{year}</span>
+                  </h2>
+                  <div style={{fontSize:15,color:C.textDim,marginTop:4}}>Resumo e projeções</div>
                 </div>
+                {/* Ano — visão anual no celular */}
+                <div className="mobile-annual-year" style={{display:"none"}}><YearPicker size={16}/></div>
               </div>
               <AnnualView yearData={yd} year={year} allData={data}/>
             </>
