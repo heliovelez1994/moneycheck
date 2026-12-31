@@ -852,6 +852,25 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   );
 }
 
+// ─── Contador de lançamentos (cabeçalho dos blocos) ──────────────────────────
+// Mostra quantas linhas já foram realizadas sobre o total do bloco no mês
+// (ex.: "3/10 recebidas") e, embaixo, quantas ainda estão só planejadas.
+function CountBadge({ items, color, verbo }) {
+  const total = (items||[]).length;
+  const feitos = (items||[]).filter(e=>e.actual!=null).length;   // linhas com realizado
+  const pend = total - feitos;                                     // linhas só planejadas
+  return (
+    <div style={{textAlign:"right"}}>
+      <div style={{color,fontSize:16,fontWeight:900,whiteSpace:"nowrap"}}>
+        {feitos}/{total} <span style={{fontSize:12,fontWeight:700}}>{verbo}</span>
+      </div>
+      <div style={{fontSize:12,color:pend>0?C.yellow:C.textDim,fontWeight:600}}>
+        {pend>0 ? `${pend} pendente${pend!==1?"s":""}` : total>0 ? "tudo realizado ✓" : "sem lançamentos"}
+      </div>
+    </div>
+  );
+}
+
 // ─── Botão expandir/recolher ──────────────────────────────────────────────────
 // Mesmo visual do "▼ Ver gastos" do Cartão de Crédito
 function ToggleBtn({ open, onClick, label }) {
@@ -977,8 +996,6 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
     .filter(r=>Math.round(r.acum)!==0 || r.entries.length>0)   // esconde tipos zerados sem aporte
     .sort((a,b)=>b.acum-a.acum);
 
-  const totalMes  = entries.reduce((s,e)=>s+(e.actual!=null?e.actual:0),0);
-  const totalPlan = entries.reduce((s,e)=>s+(e.planned||0),0);
   const grid = "minmax(0,1fr) minmax(120px,40%)";
 
   return (
@@ -990,10 +1007,7 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
             <span style={{fontSize:20}}>🏦</span>
             <span style={{color:C.cyan,fontSize:13,fontWeight:900,letterSpacing:0.5}}>RESERVAS</span>
           </div>
-          <div style={{textAlign:"right"}}>
-            <div style={{color:C.cyan,fontSize:16,fontWeight:900}}>{fmt(totalMes)}</div>
-            <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{fontWeight:700}}>{fmt(totalPlan)}</span></div>
-          </div>
+          <CountBadge items={entries} color={C.cyan} verbo="realizadas"/>
         </div>
         <div style={{marginTop:10}}><ToggleBtn open={open} onClick={()=>setOpen(o=>!o)} label="Ver reservas"/></div>
       </div>
@@ -1125,6 +1139,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         </div>
         <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receita" ico="💰" isReceita={true}/>
         <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="💸" isReceita={false}/>
+        {/* Reservas do mês: realizado × planejado (mais é melhor, como receita) */}
+        <ProgressBar actual={stats.tAV} planned={stats.tPV} label="Reservas" ico="🏦" isReceita={true}/>
         {/* Saldo do mês (Receitas − Reservas − Despesas): realizado × planejado do mês */}
         <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="📅" isReceita={true} alwaysShow/>
       </div>
@@ -1312,10 +1328,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
                   <span style={{fontSize:20}}>{ico}</span>
                   <span style={{color,fontSize:13,fontWeight:900,letterSpacing:0.5}}>{label.toUpperCase()}</span>
                 </div>
-                <div style={{textAlign:"right"}}>
-                  <div style={{color,fontSize:16,fontWeight:900}}>{fmt(ta)}</div>
-                  <div style={{fontSize:12,color:C.textDim}}>plan. <span style={{color:C.textDim,fontWeight:700}}>{fmt(tp)}</span></div>
-                </div>
+                <CountBadge items={items} color={color} verbo={type==="receita"?"recebidas":"gastas"}/>
               </div>
               <div style={{marginTop:10}}>
                 <ToggleBtn open={openTbl[type]} onClick={()=>toggleTbl(type)} label={`Ver ${label.toLowerCase()}`}/>
