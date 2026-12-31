@@ -470,25 +470,28 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
   const [ld,setLd] = useState(entry.desc);
   const [lp,setLp] = useState(entry.planned||"");
-  const [la,setLa] = useState(entry.actual!=null?entry.actual:"");
 
+  // Editar muda só descrição e planejado. Ao salvar, o lançamento volta a ficar
+  // PENDENTE (actual:null) até ser confirmado no botão verde da linha.
   const save = () => {
     const plannedVal = parseFloat(lp)||0;
-    const actualVal  = la!==""?parseFloat(la):plannedVal;
-    onUpdate(entry.id,{desc:ld,planned:plannedVal,actual:actualVal});
+    onUpdate(entry.id,{desc:ld,planned:plannedVal,actual:null});
     setEditing(false);
   };
 
-  // Abre a edição com os valores atuais. Na linha "Cartão de Crédito" ainda não
-  // confirmada, o Realizado já vem preenchido com o total da fatura (ccTotal).
+  // Abre a edição com os valores atuais
   const openEdit = () => {
     setLd(entry.desc);
     setLp(entry.planned||"");
-    setLa(entry.actual!=null ? entry.actual : (entry.ccTotal!=null ? entry.ccTotal : ""));
     setEditing(true);
   };
   // Total da fatura diferente do confirmado (ou ainda não confirmado) → mostra aviso
   const faturaPendente = entry.ccTotal!=null && entry.ccTotal!==entry.actual;
+  // Botão confirmar aparece enquanto estiver pendente (ou se a fatura mudou)
+  const pendente = entry.actual==null || faturaPendente;
+  // Confirmar: dá como realizado. Na linha "Cartão de Crédito" usa o total da fatura;
+  // nas demais, o valor planejado.
+  const confirm = () => onUpdate(entry.id,{actual: entry.ccTotal!=null ? entry.ccTotal : (entry.planned||0)});
 
   const isRec  = type==="receita";
   const col    = isRec?C.green:C.red;
@@ -511,9 +514,6 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
           {/* Planejado */}
           <input type="number" inputMode="decimal" value={lp} onChange={e=>setLp(e.target.value)}
             style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Planejado"/>
-          {/* Realizado */}
-          <input type="number" inputMode="decimal" value={la} onChange={e=>setLa(e.target.value)}
-            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Realizado"/>
           {/* Botões: confirmar / cancelar */}
           <div className="edit-btns" style={{display:"flex",gap:8,flexShrink:0}}>
             <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
@@ -533,7 +533,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
             <div style={{color:C.text,fontSize:16,fontWeight:400,wordBreak:"break-word"}}>{entry.desc}</div>
             {/* Cartão: total da fatura aguardando confirmação no lápis */}
             {faturaPendente && (
-              <div style={{fontSize:12,color:C.orange,marginTop:2}}>Fatura {fmt(entry.ccTotal)} · confirme no lápis</div>
+              <div style={{fontSize:12,color:C.orange,marginTop:2}}>Fatura {fmt(entry.ccTotal)} · toque em confirmar</div>
             )}
             {entry.recurrent && (
               <div style={{fontSize:12,color:C.textDim,display:"flex",alignItems:"center",gap:4,marginTop:2}}>
@@ -567,6 +567,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
           )}
           {/* Botões — só mobile */}
           <div className="mobile-btns" style={{display:"none",gap:8,alignItems:"center",marginTop:4}}>
+            {pendente && <RoundBtn icon="check" color={C.green} onClick={confirm} title="Confirmar"/>}
             <RoundBtn icon="pencil" color={C.blue} onClick={openEdit} title="Editar"/>
             <RoundBtn icon="xmark" color={C.red} onClick={()=>onDelete(entry.id)} title="Excluir"/>
           </div>
@@ -576,6 +577,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
         <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           {!isRec && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={false}/>}
           {isRec  && entry.planned>0 && <StatusPill actual={actVal} planned={entry.planned} isReceita={true}/>}
+          {pendente && <RoundBtn icon="check" color={C.green} onClick={confirm} title="Confirmar"/>}
           <RoundBtn icon="pencil" color={C.blue} onClick={openEdit} title="Editar"/>
           <RoundBtn icon="xmark" color={C.red} onClick={()=>onDelete(entry.id)} title="Excluir"/>
         </div>
@@ -803,45 +805,55 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   return (
     <div style={glassCard(null,{marginBottom:16,overflow:"visible"})}>
 
-      {/* Cabeçalho: ícone + título + resumo */}
-      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16}}>
+      {/* Cabeçalho: ícone + título + quantidade de gastos */}
+      <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:14}}>
         <IconTile name="card" color={C.blue}/>
         <div style={{minWidth:0}}>
           <div style={{fontSize:17,color:C.text,fontWeight:600}}>Cartão de Crédito</div>
-          <div style={{fontSize:13,color:C.textDim}}>
-            {charges.length} gasto{charges.length!==1?"s":""} · <span className="num" style={{color:C.text}}>{fmt(totalCharges)}</span>
-          </div>
+          <div style={{fontSize:13,color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} no mês</div>
         </div>
       </div>
 
-      {/* Previsto da fatura (toque para editar) e quanto resta */}
-      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",alignItems:"end",gap:14,marginBottom:16}}>
-        <div>
-          <div style={{fontSize:13,color:C.textDim,marginBottom:3}}>
-            Previsto no mês seguinte{nextLabel && <span> · {nextLabel}</span>}
-          </div>
-          {editPlan?(
+      {/* Destaque principal: quanto ainda resta do previsto da fatura */}
+      <div style={{marginBottom:16}}>
+        <div style={{fontSize:13,color:C.textDim,marginBottom:2}}>Resta</div>
+        <div className="card-value num" style={{fontSize:36,fontWeight:700,lineHeight:1.05,letterSpacing:-0.5,
+          color:resta>=0?C.green:C.red}}>
+          {resta>=0?"":"-"}{fmt(Math.abs(resta))}
+        </div>
+      </div>
+
+      {/* Barra de atingimento (mesmo visual/lógica das barras do Painel de Controle):
+          gasto até agora / previsto da fatura do mês seguinte (lápis edita o previsto) */}
+      <div style={{marginBottom:16}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8,gap:10}}>
+          <span style={{color:C.text,fontSize:15,display:"flex",alignItems:"center",gap:8,fontWeight:500,minWidth:0}}>
+            <Ico name="card" size={16} color={C.textDim}/>Fatura{nextLabel && <span style={{color:C.textDim}}> · {nextLabel}</span>}
+          </span>
+          {editPlan ? (
             <div style={{display:"flex",gap:8,alignItems:"center"}}>
               <input type="number" inputMode="decimal" value={planInput} onChange={e=>setPlanInput(e.target.value)}
                 autoFocus onKeyDown={e=>{if(e.key==="Enter")savePlan();if(e.key==="Escape")setEditPlan(false);}}
-                style={inp({width:130,padding:"7px 10px",fontSize:16})} placeholder="R$ 0"/>
-              <RoundBtn icon="check" color={C.green} onClick={savePlan} title="Salvar"/>
+                style={inp({width:110,padding:"6px 10px",fontSize:16})} placeholder="Previsto"/>
+              <RoundBtn icon="check" color={C.green} onClick={savePlan} title="Salvar previsto"/>
             </div>
-          ):(
-            <div style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer"}}
-              onClick={()=>{setPlanInput(plannedNext||"");setEditPlan(true);}}>
-              <span className="num" style={{fontSize:22,fontWeight:600,color:C.text}}>
-                {plannedNext?fmt(plannedNext):"Definir"}
-              </span>
-              <Ico name="pencil" size={14} color={C.blue}/>
-            </div>
+          ) : (
+            <span className="num" onClick={()=>{setPlanInput(plannedNext||"");setEditPlan(true);}}
+              style={{fontSize:15,fontWeight:600,color:barColor,whiteSpace:"nowrap",cursor:"pointer",
+                display:"inline-flex",alignItems:"center",gap:6}}>
+              {fmt(totalCharges)}
+              <span style={{color:C.textDim,fontWeight:400}}> / {plannedNext?fmt(plannedNext):"definir"}</span>
+              <Ico name="pencil" size={13} color={C.blue}/>
+            </span>
           )}
         </div>
-        <div style={{textAlign:"right"}}>
-          <div style={{fontSize:13,color:C.textDim,marginBottom:3}}>Resta</div>
-          <div className="num" style={{fontSize:26,fontWeight:700,color:resta>=0?C.green:C.red,letterSpacing:-0.3}}>
-            {resta >= 0 ? "" : "-"}{fmt(Math.abs(resta))}
-          </div>
+        <div style={{background:C.surface,borderRadius:99,height:6,overflow:"hidden"}}>
+          <div style={{width:`${pct}%`,background:barColor,height:"100%",borderRadius:99,
+            transition:"width .65s cubic-bezier(.4,0,.2,1)"}}/>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",marginTop:6}}>
+          <span style={{fontSize:12,color:C.textDim}}>Realizado</span>
+          <span className="num" style={{fontSize:12,color:barColor,fontWeight:600}}>{planned>0?`${pctRaw.toFixed(0)}%`:"—"}</span>
         </div>
       </div>
 
@@ -907,19 +919,6 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
       <ToggleBtn open={!collapsed} onClick={()=>setCollapsed(c=>!c)} label="Ver gastos"/>
 
       {!collapsed && (<div style={{marginTop:16}}>
-        {/* Progresso da fatura em relação ao previsto */}
-        {planned>0&&(
-          <div style={{marginBottom:14}}>
-            <div style={{background:C.surface,borderRadius:99,height:6,overflow:"hidden",marginBottom:6}}>
-              <div style={{width:`${pct}%`,background:barColor,height:"100%",borderRadius:99,transition:"width .5s ease"}}/>
-            </div>
-            <div style={{display:"flex",justifyContent:"space-between",fontSize:13}}>
-              <span style={{color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} registrado{charges.length!==1?"s":""}</span>
-              <span className="num" style={{color:barColor,fontWeight:600}}>{pctRaw.toFixed(0)}% do previsto</span>
-            </div>
-          </div>
-        )}
-
         {/* Lista de gastos (agrupados por categoria), estilo lista do iOS */}
         {charges.length>0&&(
           <div>
@@ -1024,7 +1023,6 @@ function EmptyState({ text }) {
 function ReservaRow({ row, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
   const [lp,setLp] = useState("");
-  const [la,setLa] = useState("");
   const e = row.entries[0];                                          // lançamento do mês (se houver)
   const has     = row.entries.length>0;
   const mesAct  = row.entries.reduce((s,x)=>s+(x.actual!=null?x.actual:0),0);
@@ -1032,14 +1030,14 @@ function ReservaRow({ row, onUpdate, onDelete }) {
   const pendente = has && row.entries.every(x=>x.actual==null);    // só planejado
   const diff     = has && !pendente ? mesAct-mesPlan : 0;           // realizado vs planejado
 
+  // Editar muda só o planejado; ao salvar volta a ficar PENDENTE até confirmar (botão verde)
   const save = () => {
     const p = parseFloat(lp)||0;
-    const a = la!=="" ? parseFloat(la) : p;   // sem realizado informado → assume o planejado
-    onUpdate(e.id, {planned:p, actual:a});
+    onUpdate(e.id, {planned:p, actual:null});
     setEditing(false);
   };
 
-  // Modo edição: planejado e realizado do aporte deste mês
+  // Modo edição: planejado do aporte deste mês
   if (editing) return (
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"12px 16px",
       background:C.surface+"66",borderTop:`1px solid ${C.border}`}}>
@@ -1048,8 +1046,6 @@ function ReservaRow({ row, onUpdate, onDelete }) {
       </span>
       <input type="number" inputMode="decimal" value={lp} onChange={x=>setLp(x.target.value)}
         placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80})}/>
-      <input type="number" inputMode="decimal" value={la} onChange={x=>setLa(x.target.value)}
-        placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80})}/>
       <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
       <RoundBtn icon="xmark" color={C.textDim} onClick={()=>setEditing(false)} title="Cancelar"/>
     </div>
@@ -1093,12 +1089,12 @@ function ReservaRow({ row, onUpdate, onDelete }) {
           <div style={{display:"flex",gap:8,alignItems:"center",marginTop:4,flexWrap:"wrap"}}>
             {/* Realizar: confirma o planejado como aplicado (passa a acumular) */}
             {pendente && (
-              <RoundBtn icon="check" color={C.green} title="Realizar"
+              <RoundBtn icon="check" color={C.green} title="Confirmar"
                 onClick={()=>onUpdate(row.entries.map(x=>x.id), x=>({actual:x.planned||0}))}/>
             )}
             {row.entries.length===1 && (
               <RoundBtn icon="pencil" color={C.blue} title="Editar"
-                onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}}/>
+                onClick={()=>{setLp(e.planned??"");setEditing(true);}}/>
             )}
             <RoundBtn icon="xmark" color={C.red} title="Excluir" onClick={()=>onDelete(row.entries.map(x=>x.id))}/>
           </div>
