@@ -180,6 +180,14 @@ const C = {
   // Textos (rótulo primário, secundário, terciário)
   text:"#ffffff", textMid:"#ebebf5", textDim:"#8e8e93", textFaint:"#636366",
 };
+// ─── Regra de cores por % atingido (vale para o app inteiro) ─────────────────
+// Despesas e cartão (quanto menos, melhor): até 50% verde · 50–80% amarelo · acima de 80% vermelho
+// Receitas, reservas e saldo do mês (quanto mais, melhor): até 50% vermelho · 50–80% amarelo · acima de 80% verde
+function pctColor(pct, maisEhMelhor) {
+  if (maisEhMelhor) return pct<=50 ? C.red   : pct<=80 ? C.yellow : C.green;
+  return                   pct<=50 ? C.green : pct<=80 ? C.yellow : C.red;
+}
+
 // Fontes do sistema Apple (SF Pro) e números arredondados (SF Rounded), com fallback
 const FONT     = `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif`;
 const FONT_NUM = `ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
@@ -333,17 +341,14 @@ function StatusPill({ actual, planned, isReceita=false }) {
   if (!planned) return null;
   const v = (actual/planned)*100;
   let bg,tx,label;
+  tx = pctColor(v, isReceita);          // cor pela regra única
+  bg = `${tx}26`;
   if(isReceita){
-    // receita: mais é melhor
-    [bg,tx,label] =
-      v>=100 ? [C.greenDim, C.green,  "Ótimo"] :
-      v>=50  ? [`${C.yellow}26`,C.yellow, "Parcial"] :
-               [C.redDim,   C.red,    "Baixo"];
+    // receita/reserva: mais é melhor
+    label = tx===C.green ? "Ótimo" : tx===C.yellow ? "Parcial" : "Baixo";
   } else {
-    // despesa: menos é melhor
-    [bg,tx,label] =
-      v>100 ? [C.redDim, C.red, "Excedido"] :
-              [C.greenDim, C.green, "OK"];
+    // despesa: menos é melhor (acima de 100% = excedido)
+    label = v>100 ? "Excedido" : tx===C.green ? "OK" : tx===C.yellow ? "Atenção" : "Alto";
   }
   // Cápsula discreta: ponto colorido + texto
   return (
@@ -362,12 +367,7 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false, alwaysShow=
   const valid  = planned>0;
   const rawPct = valid ? (actual/planned)*100 : 0;
   const pct    = Math.max(0, Math.min(rawPct,100));   // largura da barra entre 0% e 100%
-  let color;
-  if(isReceita){
-    color = rawPct>=100?C.green:rawPct>=50?C.yellow:C.red;
-  } else {
-    color = rawPct>100?C.red:rawPct>=90?C.orange:rawPct>=75?C.yellow:C.green;
-  }
+  const color = pctColor(rawPct, isReceita);   // regra única de cores
   return (
     <div style={{marginBottom:18}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8,gap:10}}>
@@ -725,7 +725,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   const planned    = plannedNext;
   const pctRaw     = planned>0?(totalCharges/planned)*100:0;
   const pct        = Math.min(pctRaw,100);
-  const barColor   = pctRaw>100?C.red:pctRaw>=90?C.orange:pctRaw>=75?C.yellow:C.green;
+  const barColor   = pctColor(pctRaw, false);   // cartão: quanto menos, melhor
 
   // Sincroniza ccCharges no mês atual E lança o actual (e o planned, se alterado) no mês SEGUINTE
   const syncDespesas = (newCharges, newPlannedNext) => {
@@ -1162,7 +1162,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
 
   const stats    = calcMonthForDisplay(monthData, year, monthIdx);
   const expPct   = stats.tPE>0?(stats.tAE/stats.tPE)*100:0;
-  const alertColor = expPct>100?C.red:expPct>=90?C.orange:expPct>=75?C.yellow:C.green;
+  const alertColor = pctColor(expPct, false);   // ícone do painel segue as despesas do mês
 
   const add = () => {
     if(!desc||!val) return;
@@ -1260,7 +1260,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18,gap:10}}>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
             {/* Ícone muda de cor conforme o gasto do mês */}
-            <IconTile name={expPct>=90?"alert":"check"} color={alertColor}/>
+            <IconTile name={expPct>80?"alert":"check"} color={alertColor}/>
             <div>
               <div style={{fontSize:17,color:C.text,fontWeight:600}}>Painel de Controle</div>
               <div style={{fontSize:13,color:C.textDim}}>{MONTHS_FULL[monthIdx]}</div>
@@ -1268,7 +1268,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
           </div>
           <StatusPill actual={stats.tAE} planned={stats.tPE} isReceita={false}/>
         </div>
-        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receita" ico="income" isReceita={true}/>
+        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receitas" ico="income" isReceita={true}/>
         <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="expense" isReceita={false}/>
         {/* Reservas do mês: realizado × planejado (mais é melhor, como receita) */}
         <ProgressBar actual={stats.tAV} planned={stats.tPV} label="Reservas" ico="bank" isReceita={true}/>
@@ -1488,7 +1488,7 @@ function AnnualView({ yearData, year, allData }) {
                 {/* Planejado no ano + % atingido + sinal do período */}
                 <div style={{fontSize:14,color:C.textDim,marginTop:6,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
                   <span>Planejado ano <span className="num" style={{color:C.textMid}}>{fmt(m.planAno)}</span></span>
-                  <span className="num" style={{color:semPlano?C.textDim:ok?C.green:C.red,fontWeight:600,whiteSpace:"nowrap",
+                  <span className="num" style={{color:m.planAno>0?pctColor(pctAno,m.goodIfAbove):C.textDim,fontWeight:600,whiteSpace:"nowrap",
                     display:"inline-flex",alignItems:"center",gap:4}}
                     title={`Planejado até agora: ${fmt(m.planPeriodo)}`}>
                     ({pctAno.toFixed(0)}%)
