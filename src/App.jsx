@@ -183,12 +183,12 @@ const C = {
 };
 // ─── Regra de cores por % atingido (vale para o app inteiro) ─────────────────
 // Usa o % arredondado (o mesmo número mostrado na tela).
-// Despesas e cartão: abaixo de 100% amarelo · 100% verde (na meta) · acima de 100% vermelho
-// Receitas, reservas e saldo do mês: abaixo de 100% vermelho · 100% ou mais verde
+// Despesas e cartão: abaixo de 100% verde (Ok) · 100% amarelo (Na meta) · acima de 100% vermelho (Excedido)
+// Receitas, reservas e saldo do mês: sem regra de cor — valor realizado e % sempre brancos
 function pctColor(pct, maisEhMelhor) {
+  if (maisEhMelhor) return C.text;
   const p = Math.round(pct);
-  if (maisEhMelhor) return p<100 ? C.red : C.green;
-  return p<100 ? C.yellow : p===100 ? C.green : C.red;
+  return p<100 ? C.green : p===100 ? C.yellow : C.red;
 }
 
 // Fontes do sistema Apple (SF Pro) e números arredondados (SF Rounded), com fallback
@@ -1552,7 +1552,7 @@ function AnnualView({ yearData, year, allData }) {
           <table style={{width:"100%",borderCollapse:"collapse",tableLayout:"auto"}}>
             <thead>
               <tr>
-                {["Mês","Saldo Real.","Gastos"].map((h,i)=>(
+                {["Mês","Saldo Real.","Despesas"].map((h,i)=>(
                   <th key={h} style={{padding:i===0?"10px 16px 8px":"10px 8px 8px",textAlign:"left",fontSize:13,
                     color:C.textDim,fontWeight:400,whiteSpace:"nowrap"}}>{h}</th>
                 ))}
