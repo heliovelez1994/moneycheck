@@ -103,8 +103,9 @@ function reserveBalances(allData, year, upToMonth) {
     for (let i=0; i<=last; i++) {
       (allData[y]?.months?.[i]?.reservas||[]).forEach(r => {
         const k = normCat(r.desc);
-        if (!map[k]) map[k] = { name:(r.desc||"").trim(), acum:0 };
-        map[k].acum += r.actual!=null ? r.actual : 0;
+        if (!map[k]) map[k] = { name:(r.desc||"").trim(), acum:0, plan:0 };
+        map[k].acum += r.actual!=null ? r.actual : 0;   // acumulado realizado (confirmado)
+        map[k].plan += r.planned||0;                    // acumulado planejado até o período
       });
     }
   });
@@ -181,11 +182,13 @@ const C = {
   text:"#ffffff", textMid:"#ebebf5", textDim:"#8e8e93", textFaint:"#636366",
 };
 // ─── Regra de cores por % atingido (vale para o app inteiro) ─────────────────
-// Despesas e cartão (quanto menos, melhor): até 50% verde · 50–80% amarelo · acima de 80% vermelho
-// Receitas, reservas e saldo do mês (quanto mais, melhor): até 50% vermelho · 50–80% amarelo · acima de 80% verde
+// Usa o % arredondado (o mesmo número mostrado na tela).
+// Despesas e cartão: abaixo de 100% amarelo · 100% verde (na meta) · acima de 100% vermelho
+// Receitas, reservas e saldo do mês: abaixo de 100% vermelho · 100% ou mais verde
 function pctColor(pct, maisEhMelhor) {
-  if (maisEhMelhor) return pct<=50 ? C.red   : pct<=80 ? C.yellow : C.green;
-  return                   pct<=50 ? C.green : pct<=80 ? C.yellow : C.red;
+  const p = Math.round(pct);
+  if (maisEhMelhor) return p<100 ? C.red : C.green;
+  return p<100 ? C.yellow : p===100 ? C.green : C.red;
 }
 
 // Fontes do sistema Apple (SF Pro) e números arredondados (SF Rounded), com fallback
@@ -343,12 +346,13 @@ function StatusPill({ actual, planned, isReceita=false }) {
   let bg,tx,label;
   tx = pctColor(v, isReceita);          // cor pela regra única
   bg = `${tx}26`;
+  const r = Math.round(v);
   if(isReceita){
     // receita/reserva: mais é melhor
-    label = tx===C.green ? "Ótimo" : tx===C.yellow ? "Parcial" : "Baixo";
+    label = r>=100 ? "Ótimo" : "Baixo";
   } else {
-    // despesa: menos é melhor (acima de 100% = excedido)
-    label = v>100 ? "Excedido" : tx===C.green ? "OK" : tx===C.yellow ? "Atenção" : "Alto";
+    // despesa: abaixo de 100% = Ok · 100% = Na meta · acima = Excedido
+    label = r<100 ? "Ok" : r===100 ? "Na meta" : "Excedido";
   }
   // Cápsula discreta: ponto colorido + texto
   return (
@@ -399,18 +403,12 @@ function ProgressBar({ actual, planned, label, ico, isReceita=false, alwaysShow=
 function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reserveAcum, monthReservas=[] }) {
   const [showRes,setShowRes] = useState(false);   // lista de reservas aberta?
 
-  // Aporte realizado no mês por tipo de reserva
-  const mesPorTipo = {};
-  monthReservas.forEach(r=>{
-    const k = normCat(r.desc);
-    mesPorTipo[k] = (mesPorTipo[k]||0) + (r.actual!=null ? r.actual : 0);
-  });
-  // Reservas com saldo acumulado ou aporte no mês, da maior para a menor
-  const reservas = Object.entries(reserveAcum||{})
-    .map(([k,r])=>({ ...r, mes: mesPorTipo[k]||0 }))
-    .filter(r=>Math.round(r.acum)!==0 || r.mes!==0)
-    .sort((a,b)=>b.acum-a.acum);
-  const totalRes = reservas.reduce((s,r)=>s+r.acum,0);
+  // Reservas por tipo: acumulado realizado (só o confirmado) e acumulado planejado até o mês
+  const reservas = Object.values(reserveAcum||{})
+    .filter(r=>Math.round(r.acum)!==0 || Math.round(r.plan||0)!==0)
+    .sort((a,b)=>(b.plan||0)-(a.plan||0));
+  const totalRes  = reservas.reduce((s,r)=>s+r.acum,0);
+  const totalPlan = reservas.reduce((s,r)=>s+(r.plan||0),0);
 
   return (
     <div className="fade-up hero-grid" style={{display:"flex",gap:16,marginBottom:20,flexWrap:"wrap"}}>
@@ -418,7 +416,7 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
       <div style={glassCard(null,{flex:1,minWidth:0})}>
         <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
           <IconTile name="bank" color={C.purple}/>
-          <span style={{fontSize:15,color:C.text,fontWeight:600}}>Saldo em Conta</span>
+          <span style={{fontSize:15,color:C.text,fontWeight:600}}>Conta Corrente</span>
         </div>
         <div className="card-value num" style={{fontSize:38,fontWeight:700,lineHeight:1.05,letterSpacing:-0.5,
           color:cumActual>=0?C.text:C.red}}>
@@ -435,11 +433,11 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
         {showRes && (
           <div style={{marginTop:14,borderTop:`1px solid ${C.border}`}}>
             {reservas.length===0 ? (
-              <div style={{padding:"14px 0 2px",fontSize:15,color:C.textDim}}>Nenhuma reserva realizada</div>
+              <div style={{padding:"14px 0 2px",fontSize:15,color:C.textDim}}>Nenhuma reserva</div>
             ) : (<>
               <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:12,padding:"12px 0 6px",
                 fontSize:13,color:C.textDim}}>
-                <span>Tipo</span><span style={{textAlign:"right"}}>No mês</span><span style={{textAlign:"right"}}>Acumulado</span>
+                <span>Tipo</span><span style={{textAlign:"right"}}>Acum. Real.</span><span style={{textAlign:"right"}}>Acum. Plan.</span>
               </div>
               {reservas.map(r=>(
                 <div key={r.name} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:12,
@@ -448,15 +446,17 @@ function BalanceHero({ planned, actual, cumPlanned, cumActual, monthLabel, reser
                     <Mono name={r.name} color={C.cyan} size={26}/>
                     <span style={{wordBreak:"break-word"}}>{r.name}</span>
                   </span>
-                  <span className="num" style={{textAlign:"right",color:r.mes?C.cyan:C.textFaint,whiteSpace:"nowrap"}}>
-                    {r.mes ? `+${fmt(r.mes)}` : "—"}
-                  </span>
-                  <span className="num" style={{textAlign:"right",color:C.text,fontWeight:600,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+                  {/* Realizado: só o que já foi confirmado na linha */}
+                  <span className="num" style={{textAlign:"right",color:C.cyan,fontWeight:600,whiteSpace:"nowrap"}}>{fmt(r.acum)}</span>
+                  {/* Planejado acumulado até o mês aberto */}
+                  <span className="num" style={{textAlign:"right",color:C.textDim,whiteSpace:"nowrap"}}>{fmt(r.plan||0)}</span>
                 </div>
               ))}
-              <div style={{display:"flex",justifyContent:"space-between",padding:"12px 0 0",borderTop:`1px solid ${C.border}`}}>
+              <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto",gap:12,padding:"12px 0 0",
+                borderTop:`1px solid ${C.border}`,alignItems:"center"}}>
                 <span style={{fontSize:15,color:C.textDim}}>Total reservas</span>
-                <span className="num" style={{fontSize:15,color:C.cyan,fontWeight:600}}>{fmt(totalRes)}</span>
+                <span className="num" style={{fontSize:15,color:C.cyan,fontWeight:600,textAlign:"right"}}>{fmt(totalRes)}</span>
+                <span className="num" style={{fontSize:15,color:C.textDim,textAlign:"right"}}>{fmt(totalPlan)}</span>
               </div>
             </>)}
           </div>
@@ -818,7 +818,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
       <div style={{marginBottom:16}}>
         <div style={{fontSize:13,color:C.textDim,marginBottom:2}}>Resta</div>
         <div className="card-value num" style={{fontSize:36,fontWeight:700,lineHeight:1.05,letterSpacing:-0.5,
-          color:resta>=0?C.green:C.red}}>
+          color:C.text}}>
           {resta>=0?"":"-"}{fmt(Math.abs(resta))}
         </div>
       </div>
@@ -1260,7 +1260,7 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18,gap:10}}>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
             {/* Ícone muda de cor conforme o gasto do mês */}
-            <IconTile name={expPct>80?"alert":"check"} color={alertColor}/>
+            <IconTile name={Math.round(expPct)>100?"alert":"check"} color={alertColor}/>
             <div>
               <div style={{fontSize:17,color:C.text,fontWeight:600}}>Painel de Controle</div>
               <div style={{fontSize:13,color:C.textDim}}>{MONTHS_FULL[monthIdx]}</div>
@@ -1268,12 +1268,12 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
           </div>
           <StatusPill actual={stats.tAE} planned={stats.tPE} isReceita={false}/>
         </div>
-        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receitas" ico="income" isReceita={true}/>
         <ProgressBar actual={stats.tAE} planned={stats.tPE} label="Despesas" ico="expense" isReceita={false}/>
+        <ProgressBar actual={stats.tAR} planned={stats.tPR} label="Receitas" ico="income" isReceita={true}/>
         {/* Reservas do mês: realizado × planejado (mais é melhor, como receita) */}
         <ProgressBar actual={stats.tAV} planned={stats.tPV} label="Reservas" ico="bank" isReceita={true}/>
-        {/* Saldo do mês (Receitas − Reservas − Despesas): realizado × planejado do mês */}
-        <ProgressBar actual={stats.actual} planned={stats.planned} label="Saldo do mês" ico="calendar" isReceita={true} alwaysShow/>
+        {/* Saldo do mês no painel = Receitas − Despesas (realizado × planejado do mês) */}
+        <ProgressBar actual={stats.tAR-stats.tAE} planned={stats.tPR-stats.tPE} label="Saldo do mês" ico="calendar" isReceita={true} alwaysShow/>
       </div>
 
       {/* Adicionar lançamento */}
