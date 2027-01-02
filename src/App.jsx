@@ -689,7 +689,9 @@ function MonthsInput({ count, setCount, max, bg }) {
 
 // ─── Folha de ações (estilo "action sheet" do iOS) ────────────────────────────
 // Pergunta se apaga só este lançamento recorrente ou também os dos meses futuros.
-function DeleteSheet({ name, onOne, onSeries, onCancel }) {
+function DeleteSheet({ name, onOne, onSeries, onCancel,
+                       title, oneLabel="Apagar só este lançamento",
+                       seriesLabel="Apagar este e os dos próximos meses", color=C.red }) {
   const btn = {width:"100%",background:"none",border:"none",padding:"16px",fontSize:18,fontFamily:"inherit",cursor:"pointer"};
   // Renderiza no <body> para ficar fixa na tela (fora dos blocos com animação)
   return createPortal(
@@ -698,13 +700,13 @@ function DeleteSheet({ name, onOne, onSeries, onCancel }) {
       <div onClick={e=>e.stopPropagation()} className="fade-up" style={{width:"100%",maxWidth:480}}>
         <div style={{background:"#2c2c2eF5",backdropFilter:"blur(20px)",WebkitBackdropFilter:"blur(20px)",borderRadius:14,overflow:"hidden",marginBottom:8}}>
           <div style={{padding:"14px 16px",textAlign:"center",fontSize:13,color:C.textDim,borderBottom:`0.5px solid ${C.border}`}}>
-            “{name}” é um lançamento recorrente.
+            {title || `“${name}” é um lançamento recorrente.`}
           </div>
-          <button className="btn-hover" onClick={onOne} style={{...btn,color:C.red,borderBottom:`0.5px solid ${C.border}`}}>
-            Apagar só este lançamento
+          <button className="btn-hover" onClick={onOne} style={{...btn,color,borderBottom:`0.5px solid ${C.border}`}}>
+            {oneLabel}
           </button>
-          <button className="btn-hover" onClick={onSeries} style={{...btn,color:C.red}}>
-            Apagar este e os dos próximos meses
+          <button className="btn-hover" onClick={onSeries} style={{...btn,color}}>
+            {seriesLabel}
           </button>
         </div>
         <div style={{background:"#2c2c2e",borderRadius:14,overflow:"hidden"}}>
@@ -722,7 +724,9 @@ function DeleteSheet({ name, onOne, onSeries, onCancel }) {
 // onSyncCC:      grava o mês atual e o mês da fatura de uma vez (mesmo se forem anos diferentes)
 // recentCats:    categorias usadas recentemente (todos os meses), para a lista de sugestões
 // year/monthIdx: mês aberto · onAddCharge(targets, gasto): grava o gasto nos meses indicados
-function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recentCats=[], year, monthIdx, onAddCharge }) {
+// yearMonths: meses do ano (para achar as outras parcelas) · onCCSeries: altera/apaga a série inteira
+function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recentCats=[], year, monthIdx, onAddCharge,
+                            yearMonths={}, onCCSeries }) {
   // Repetir o gasto nos próximos meses (mesma lógica do formulário de lançamentos)
   const [repeat,setRepeat]           = useState(false);
   const [repeatMode,setRepeatMode]   = useState("months");
@@ -745,6 +749,31 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   const [editId,setEditId]     = useState(null);                    // gasto sendo editado
   const [editCat,setEditCat]   = useState("");
   const [editVal,setEditVal]   = useState("");
+  const [seriesAsk,setSeriesAsk] = useState(null);                  // {tipo:"del"|"edit", c, patch}
+
+  // ── Agendados: identifica a série de cada gasto recorrente ──
+  // Novos: têm c.series (id, n, of). Antigos (antes desta versão): não têm marcação,
+  // então são reconhecidos por mesma categoria + mesmo valor em meses seguidos do ano.
+  const chargesOf = (m) => m===monthIdx ? charges : (yearMonths[m]?.ccCharges||[]);
+  const mesmoGasto = (a,b) => !a.series && !b.series && !(a.count>1) && !(b.count>1)
+                              && normCat(a.category)===normCat(b.category) && Math.abs(a.value-b.value)<0.005;
+  const seriesInfo = (c) => {
+    if(c.series){
+      // Procura a mesma série nos outros meses do ano: {m, id} de cada parcela
+      const itens=[];
+      for(let m=0;m<12;m++){ const x=chargesOf(m).find(k=>k.series?.id===c.series.id); if(x) itens.push({m,id:x.id}); }
+      return { n:c.series.n, of:c.series.of, itens };
+    }
+    if(c.count>1) return null;
+    // Antigo: sequência de meses consecutivos com o mesmo gasto
+    let ini=monthIdx, fim=monthIdx;
+    while(ini>0  && chargesOf(ini-1).some(k=>mesmoGasto(k,c))) ini--;
+    while(fim<11 && chargesOf(fim+1).some(k=>mesmoGasto(k,c))) fim++;
+    if(fim===ini) return null;                                      // só neste mês = pontual
+    const itens=[];
+    for(let m=ini;m<=fim;m++){ const x=m===monthIdx?c:chargesOf(m).find(k=>mesmoGasto(k,c)); itens.push({m,id:x.id}); }
+    return { n:monthIdx-ini+1, of:fim-ini+1, itens };
+  };
 
   // planned do mês SEGUINTE (onde a fatura vai cair) — pode ser jan do ano seguinte
   const nextCCEntry    = nextMonthData?.despesas?.find(e=>e.desc==="Cartão de Crédito");
@@ -818,16 +847,35 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   };
 
   // Excluir UM lançamento específico (só neste mês)
+  const removeOne = (cid) => syncDespesas(charges.filter(c=>c.id!==cid),null);
+  // Excluir: se for agendado (série), pergunta se é só este ou a série inteira
   const removeCharge = (cid) => {
-    syncDespesas(charges.filter(c=>c.id!==cid),null);
+    const c=charges.find(k=>k.id===cid);
+    if(c && seriesInfo(c)) setSeriesAsk({tipo:"del", c});
+    else removeOne(cid);
   };
   // Editar UM lançamento específico (categoria e valor)
   const startEdit = (c) => { setEditId(c.id); setEditCat(c.category||""); setEditVal(String(c.value)); };
   const saveEdit  = () => {
     const v=parseFloat(editVal);
     if(!v||v<=0) return;
-    syncDespesas(charges.map(c=>c.id===editId ? {...c, value:v, category:editCat.trim()||"Sem categoria"} : c), null);
+    const patch={value:v, category:editCat.trim()||"Sem categoria"};
+    const c=charges.find(k=>k.id===editId);
     setEditId(null);
+    // Agendado: pergunta se a alteração vale só para este mês ou para a série inteira
+    if(c && seriesInfo(c)) { setSeriesAsk({tipo:"edit", c, patch}); return; }
+    syncDespesas(charges.map(k=>k.id===c.id ? {...k,...patch} : k), null);
+  };
+  // Resposta da pergunta (só este / série inteira)
+  const answerSeries = (todos) => {
+    const {tipo,c,patch}=seriesAsk; setSeriesAsk(null);
+    if(!todos){
+      if(tipo==="del") removeOne(c.id);
+      else syncDespesas(charges.map(k=>k.id===c.id ? {...k,...patch} : k), null);
+      return;
+    }
+    // Série inteira: todas as parcelas do ano (meses anteriores e futuros)
+    onCCSeries(year, seriesInfo(c).itens, tipo==="del" ? null : patch);
   };
 
   const savePlan = () => {
@@ -989,7 +1037,8 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
           );
 
           // Pontuais: agrupados por categoria (mesma categoria = um grupo)
-          const pontuais = charges.filter(c=>!c.series);
+          const infos = Object.fromEntries(charges.map(c=>[c.id, seriesInfo(c)]));
+          const pontuais = charges.filter(c=>!infos[c.id]);
           const grupos = {};
           pontuais.forEach(c=>{
             const k=normCat(c.category);
@@ -999,8 +1048,8 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
           const listaGrupos = Object.values(grupos).sort((x,y)=>y.total-x.total);
           const totalPontuais = pontuais.reduce((s,c)=>s+c.value,0);
 
-          // Parcelados: cada parcela aparece com o número (ex.: 2/5)
-          const parcelados = charges.filter(c=>c.series).sort((x,y)=>y.value-x.value);
+          // Agendados (recorrentes/parcelados): cada um aparece com o número da parcela (ex.: 2/5)
+          const parcelados = charges.filter(c=>infos[c.id]).sort((x,y)=>y.value-x.value);
           const totalParcelados = parcelados.reduce((s,c)=>s+c.value,0);
 
           const Titulo = ({txt,val}) => (
@@ -1040,9 +1089,9 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
               </>)}
 
               {parcelados.length>0 && (<>
-                <Titulo txt="Parcelados / recorrentes" val={totalParcelados}/>
+                <Titulo txt="Agendados" val={totalParcelados}/>
                 {parcelados.map(c=>(
-                  <ItemRow key={c.id} c={c} label={`${c.category||"Sem categoria"} · ${c.series.n}/${c.series.of}`}/>
+                  <ItemRow key={c.id} c={c} label={`${c.category||"Sem categoria"} · ${infos[c.id].n}/${infos[c.id].of}`}/>
                 ))}
               </>)}
 
@@ -1055,6 +1104,16 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
           );
         })()}
       </div>)}
+
+      {/* Pergunta ao editar/apagar um gasto agendado: só este ou a série inteira */}
+      {seriesAsk && (
+        <DeleteSheet name={seriesAsk.c.category}
+          title={`“${seriesAsk.c.category}” é um gasto agendado (${seriesInfo(seriesAsk.c)?.of} parcelas).`}
+          oneLabel={seriesAsk.tipo==="del" ? "Apagar só esta parcela" : "Alterar só esta parcela"}
+          seriesLabel={seriesAsk.tipo==="del" ? "Apagar a série inteira" : "Alterar a série inteira"}
+          color={seriesAsk.tipo==="del" ? C.red : C.blue}
+          onOne={()=>answerSeries(false)} onSeries={()=>answerSeries(true)} onCancel={()=>setSeriesAsk(null)}/>
+      )}
     </div>
   );
 }
@@ -1256,7 +1315,7 @@ function ReservaBlock({ monthData, reserveAcum, onUpdate, onDelete, monthLabel }
 
 // ─── Month Panel ──────────────────────────────────────────────────────────────
 function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumActual, allYearData, onUpdateYear,
-                      nextMonthData, nextLabel, onSyncCC, recentCats, reserveAcum, onAddCharge, onDeleteSeries }) {
+                      nextMonthData, nextLabel, onSyncCC, recentCats, reserveAcum, onAddCharge, onDeleteSeries, onCCSeries }) {
   // Exclusão pendente de um lançamento recorrente: {type, ids, list}
   const [delReq,setDelReq] = useState(null);
   const isMobile = useIsMobile();
@@ -1357,7 +1416,8 @@ function MonthPanel({ monthData, monthIdx, year, onUpdateMonth, cumPlanned, cumA
 
       <CreditCardWidget monthData={monthData} year={year} monthIdx={monthIdx} onAddCharge={onAddCharge}
         nextMonthData={nextMonthData} nextLabel={nextLabel} onSyncCC={onSyncCC}
-        recentCats={recentCats}/>
+        recentCats={recentCats}
+        yearMonths={allYearData?.months||{}} onCCSeries={onCCSeries}/>
 
       <BalanceHero planned={stats.planned} actual={stats.actual}
         cumPlanned={cumPlanned} cumActual={cumActual} monthLabel={MONTHS[monthIdx]}
@@ -1882,6 +1942,29 @@ export default function App() {
   // Em cada mês: soma na categoria (mergeCharges) e garante a linha "Cartão de Crédito";
   // no mês da fatura (mês seguinte, virando o ano em dez): só atualiza o total (ccTotal),
   // sem mexer no realizado — que continua sendo confirmado no lápis.
+  // Edita (patch) ou apaga (patch=null) todas as parcelas de um gasto agendado.
+  // itens: [{m, id}] — mês e id da parcela em cada mês. Atualiza também o total da fatura (ccTotal).
+  const ccSeries = useCallback((y, itens, patch)=>{
+    setData(prev=>{
+      let next={...prev};
+      const getMd=(yy,m)=>({...emptyMonth(),...(next[yy]?.months?.[m]||{})});
+      const setMd=(yy,m,md)=>{ const base=next[yy]||emptyYear(); next={...next,[yy]:{...base,months:{...base.months,[m]:md}}}; };
+      itens.forEach(({m,id})=>{
+        const md=getMd(y,m);
+        const charges=patch ? (md.ccCharges||[]).map(c=>c.id===id?{...c,...patch}:c)
+                            : (md.ccCharges||[]).filter(c=>c.id!==id);
+        setMd(y,m,{...md,ccCharges:charges});
+        // Total da fatura no mês seguinte (dez → jan do ano seguinte)
+        const total=charges.reduce((s,c)=>s+c.value,0);
+        const ny=m===11?y+1:y, nm=(m+1)%12;
+        const nmd=getMd(ny,nm);
+        const nd=(nmd.despesas||[]).map(e=>e.desc==="Cartão de Crédito"?{...e,ccTotal:total}:e);
+        setMd(ny,nm,{...nmd,despesas:nd});
+      });
+      return next;
+    });
+  },[]);
+
   // targets: [{y, m, charge}] — cada mês recebe seu próprio lançamento (parcela com nº, se houver)
   const addCCCharge = useCallback((targets, charge)=>{
     setData(prev=>{
@@ -2127,6 +2210,7 @@ export default function App() {
                 reserveAcum={reserveAcum}             // saldo acumulado de cada reserva
                 onAddCharge={addCCCharge}             // gasto do cartão (com ou sem repetição)
                 onDeleteSeries={deleteSeries}         // apagar recorrência nos meses futuros
+                onCCSeries={ccSeries}                 // editar/apagar série inteira de gasto agendado
                 onSyncCC={(cur,nxt)=>updMonths([
                   {y:year,     m:month,        md:cur},   // mês atual (gastos do cartão)
                   {y:nextYear, m:nextMonthIdx, md:nxt},   // mês da fatura (realizado/previsto)
