@@ -1645,30 +1645,36 @@ export default function App() {
   const [loaded,setLoaded] = useState(false);
 
   // ─── Proteções contra perda de dados ───────────────────────────────────────
-  // 1) Se o carregamento falhar, o app NÃO libera a gravação (antes gravava vazio por cima).
-  // 2) Nunca grava um conjunto de dados vazio por cima do que está salvo.
-  // 3) A 1ª gravação logo após carregar é pulada (não há mudança do usuário ainda).
-  // 4) Guarda uma cópia diária no próprio Supabase (id "moneycheck_bkp_AAAA-MM-DD")
-  //    e uma cópia no aparelho (localStorage), para poder restaurar.
+  // 1) Carregamento falhou → o app NÃO grava nada (mostra "Tentar de novo").
+  // 2) Nunca grava um conjunto vazio por cima do que está salvo.
+  // 3) Queda brusca (dados ficaram com menos da metade do tamanho) → não grava
+  //    sozinho: pede confirmação.
+  // 4) Outro aparelho gravou depois que este abriu → não sobrescreve: pede para recarregar.
+  // 5) A cada gravação guarda uma cópia do dia (id "moneycheck_bkp_AAAA-MM-DD")
+  //    e uma cópia no aparelho (localStorage).
   const [loadError,setLoadError] = useState(null);
+  const [saveBlock,setSaveBlock] = useState(null);   // "conflito" | "queda" | null
   const skipFirstSave = useRef(true);
-  const BACKUP_KEY = "moneycheck_backup";   // cópia local no aparelho
+  const lastUpdated   = useRef(null);                 // updated_at da versão que este aparelho conhece
+  const baseSize      = useRef(0);                    // tamanho (em caracteres) dos dados salvos
+  const forceSave     = useRef(false);                // usuário confirmou gravar mesmo com queda
+  const BACKUP_KEY = "moneycheck_backup";             // cópia local no aparelho
 
-  // Lê a cópia local do aparelho (se existir)
   const readLocalBackup = () => {
     try { return JSON.parse(localStorage.getItem(BACKUP_KEY)||"null"); } catch { return null; }
   };
   const hasData = d => d && Object.keys(d).length>0;
+  const sizeOf  = d => { try { return JSON.stringify(d||{}).length; } catch { return 0; } };
 
   useEffect(() => {
     async function loadData() {
       const { data: row, error } = await supabase
         .from("app_state")
-        .select("data")
+        .select("data, updated_at")
         .eq("id", "moneycheck")
         .single();
 
-      // Erro real (não é "linha inexistente"): mostra aviso e NÃO libera gravação
+      // Erro real (não é "linha inexistente"): avisa e NÃO libera gravação
       if (error && error.code !== "PGRST116") {
         console.error("Erro ao carregar dados:", error);
         setLoadError(error.message || "Não foi possível carregar os dados.");
@@ -1676,35 +1682,61 @@ export default function App() {
       }
 
       if (row?.data) setData(row.data);
+      lastUpdated.current = row?.updated_at || null;
+      baseSize.current    = sizeOf(row?.data);
       setLoaded(true);
     }
-
     loadData();
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;                                   // só grava depois de carregar com sucesso
+    if (!loaded || saveBlock==="conflito") return;          // só grava depois de carregar; parado se houve conflito
     if (skipFirstSave.current) { skipFirstSave.current = false; return; }
-    if (!hasData(data)) return;                            // nunca grava vazio por cima
+    if (!hasData(data)) return;                             // nunca grava vazio
+
+    // Queda brusca de tamanho: espera confirmação do usuário
+    const size = sizeOf(data);
+    if (!forceSave.current && baseSize.current>2000 && size < baseSize.current*0.5) {
+      setSaveBlock("queda");
+      return;
+    }
+    forceSave.current = false;
 
     async function saveData() {
-      const now = new Date();
-      // Cópia no aparelho
-      try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: now.toISOString(), data })); } catch {}
-      // Dados principais + cópia do dia (uma linha por dia no mesmo Supabase)
-      const dia = now.toISOString().slice(0,10);
-      const { error } = await supabase
-        .from("app_state")
-        .upsert([
-          { id: "moneycheck", data, updated_at: now.toISOString() },
-          { id: `moneycheck_bkp_${dia}`, data, updated_at: now.toISOString() },
-        ]);
+      const now = new Date().toISOString();
+      // Cópia no aparelho (antes de tudo)
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: now, data })); } catch {}
 
-      if (error) {
-        console.error("Erro ao salvar dados:", error);
+      let ok = false;
+      if (lastUpdated.current) {
+        // Grava SÓ se a versão no servidor ainda for a que este aparelho conhece.
+        // Se outro aparelho gravou antes, nenhuma linha é alterada → conflito.
+        const { data: rows, error } = await supabase
+          .from("app_state")
+          .update({ data, updated_at: now })
+          .eq("id", "moneycheck")
+          .eq("updated_at", lastUpdated.current)
+          .select("id");
+        if (error) { console.error("Erro ao salvar dados:", error); return; }
+        if (!rows || rows.length===0) { setSaveBlock("conflito"); return; }
+        ok = true;
+      } else {
+        // Primeira gravação (linha ainda não existe)
+        const { error } = await supabase.from("app_state").upsert({ id:"moneycheck", data, updated_at: now });
+        if (error) { console.error("Erro ao salvar dados:", error); return; }
+        ok = true;
+      }
+
+      if (ok) {
+        lastUpdated.current = now;
+        baseSize.current    = size;
+        setSaveBlock(null);
+        // Cópia do dia no Supabase (uma linha por dia; falha aqui não atrapalha)
+        supabase.from("app_state")
+          .upsert({ id:`moneycheck_bkp_${now.slice(0,10)}`, data, updated_at: now })
+          .then(({error})=>{ if(error) console.error("Erro no backup diário:", error); });
       }
     }
-
     saveData();
   }, [data, loaded]);
 
@@ -1855,6 +1887,32 @@ export default function App() {
       <style>{STYLES}</style>
       <div style={{minHeight:"100vh",background:C.bg,fontFamily:FONT,
         color:C.text,boxSizing:"border-box"}}>
+
+        {/* Outro aparelho gravou depois: não sobrescreve, pede para recarregar */}
+        {saveBlock==="conflito" && (
+          <div style={{background:C.orange,color:"#000",padding:"12px 16px",fontSize:14,fontWeight:500,
+            display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+            <span>Os dados foram alterados em outro aparelho. Recarregue para ver a versão mais recente (nada foi sobrescrito).</span>
+            <button onClick={()=>window.location.reload()}
+              style={{background:"#000",color:"#fff",border:"none",borderRadius:99,padding:"7px 14px",
+                fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>Recarregar</button>
+          </div>
+        )}
+        {/* Queda brusca no volume de dados: só grava se o usuário confirmar */}
+        {saveBlock==="queda" && (
+          <div style={{background:C.red,color:"#fff",padding:"12px 16px",fontSize:14,fontWeight:500,
+            display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+            <span>Muitos dados sumiram de uma vez. Por segurança, nada foi salvo.</span>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={()=>window.location.reload()}
+                style={{background:"#fff",color:"#000",border:"none",borderRadius:99,padding:"7px 14px",
+                  fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>Recarregar</button>
+              <button onClick={()=>{ forceSave.current=true; setSaveBlock(null); setData(d=>({...d})); }}
+                style={{background:"transparent",color:"#fff",border:"1px solid #fff",borderRadius:99,padding:"7px 14px",
+                  fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>Salvar assim mesmo</button>
+            </div>
+          </div>
+        )}
 
         {/* Abriu sem dados, mas este aparelho tem uma cópia: oferece restaurar */}
         {!hasData(data) && hasData(readLocalBackup()?.data) && (
