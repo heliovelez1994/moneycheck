@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BarChart, Bar, AreaChart, Area,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine
@@ -1644,47 +1644,69 @@ export default function App() {
   const [data,setData]     = useState({});
   const [loaded,setLoaded] = useState(false);
 
+  // ─── Proteções contra perda de dados ───────────────────────────────────────
+  // 1) Se o carregamento falhar, o app NÃO libera a gravação (antes gravava vazio por cima).
+  // 2) Nunca grava um conjunto de dados vazio por cima do que está salvo.
+  // 3) A 1ª gravação logo após carregar é pulada (não há mudança do usuário ainda).
+  // 4) Guarda uma cópia diária no próprio Supabase (id "moneycheck_bkp_AAAA-MM-DD")
+  //    e uma cópia no aparelho (localStorage), para poder restaurar.
+  const [loadError,setLoadError] = useState(null);
+  const skipFirstSave = useRef(true);
+  const BACKUP_KEY = "moneycheck_backup";   // cópia local no aparelho
+
+  // Lê a cópia local do aparelho (se existir)
+  const readLocalBackup = () => {
+    try { return JSON.parse(localStorage.getItem(BACKUP_KEY)||"null"); } catch { return null; }
+  };
+  const hasData = d => d && Object.keys(d).length>0;
+
   useEffect(() => {
-  async function loadData() {
-    const { data: row, error } = await supabase
-      .from("app_state")
-      .select("data")
-      .eq("id", "moneycheck")
-      .single();
+    async function loadData() {
+      const { data: row, error } = await supabase
+        .from("app_state")
+        .select("data")
+        .eq("id", "moneycheck")
+        .single();
 
-    if (error && error.code !== "PGRST116") {
-      console.error("Erro ao carregar dados:", error);
+      // Erro real (não é "linha inexistente"): mostra aviso e NÃO libera gravação
+      if (error && error.code !== "PGRST116") {
+        console.error("Erro ao carregar dados:", error);
+        setLoadError(error.message || "Não foi possível carregar os dados.");
+        return;
+      }
+
+      if (row?.data) setData(row.data);
+      setLoaded(true);
     }
 
-    if (row?.data) {
-      setData(row.data);
+    loadData();
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;                                   // só grava depois de carregar com sucesso
+    if (skipFirstSave.current) { skipFirstSave.current = false; return; }
+    if (!hasData(data)) return;                            // nunca grava vazio por cima
+
+    async function saveData() {
+      const now = new Date();
+      // Cópia no aparelho
+      try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: now.toISOString(), data })); } catch {}
+      // Dados principais + cópia do dia (uma linha por dia no mesmo Supabase)
+      const dia = now.toISOString().slice(0,10);
+      const { error } = await supabase
+        .from("app_state")
+        .upsert([
+          { id: "moneycheck", data, updated_at: now.toISOString() },
+          { id: `moneycheck_bkp_${dia}`, data, updated_at: now.toISOString() },
+        ]);
+
+      if (error) {
+        console.error("Erro ao salvar dados:", error);
+      }
     }
 
-    setLoaded(true);
-  }
-
-  loadData();
-}, []);
-
-useEffect(() => {
-  if (!loaded) return;
-
-  async function saveData() {
-    const { error } = await supabase
-      .from("app_state")
-      .upsert({
-        id: "moneycheck",
-        data,
-        updated_at: new Date().toISOString()
-      });
-
-    if (error) {
-      console.error("Erro ao salvar dados:", error);
-    }
-  }
-
-  saveData();
-}, [data, loaded]);
+    saveData();
+  }, [data, loaded]);
 
   const yd = data[year] || emptyYear();
   const md = yd.months[month] || emptyMonth();
@@ -1802,6 +1824,24 @@ useEffect(() => {
     </div>
   );
 
+  // Falha ao carregar: avisa e oferece tentar de novo (nada é gravado nesse estado)
+  if(loadError) return(
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
+      height:"100vh",background:C.bg,gap:14,fontFamily:FONT,padding:24,textAlign:"center"}}>
+      <IconTile name="alert" color={C.orange} size={56}/>
+      <div style={{color:C.text,fontSize:17,fontWeight:600}}>Não foi possível carregar seus dados</div>
+      <div style={{color:C.textDim,fontSize:14,maxWidth:320}}>
+        Seus dados não foram alterados. Verifique a internet e tente de novo.
+      </div>
+      <div style={{color:C.textFaint,fontSize:12,maxWidth:320}}>{loadError}</div>
+      <button onClick={()=>window.location.reload()} className="btn-hover"
+        style={{marginTop:6,background:C.blue,border:"none",borderRadius:12,color:"#fff",
+          padding:"12px 22px",fontSize:16,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
+        Tentar de novo
+      </button>
+    </div>
+  );
+
   if(!loaded) return(
     <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",
       height:"100vh",background:C.bg,gap:14,fontFamily:FONT}}>
@@ -1815,6 +1855,19 @@ useEffect(() => {
       <style>{STYLES}</style>
       <div style={{minHeight:"100vh",background:C.bg,fontFamily:FONT,
         color:C.text,boxSizing:"border-box"}}>
+
+        {/* Abriu sem dados, mas este aparelho tem uma cópia: oferece restaurar */}
+        {!hasData(data) && hasData(readLocalBackup()?.data) && (
+          <div style={{background:C.orange,color:"#000",padding:"12px 16px",fontSize:14,fontWeight:500,
+            display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+            <span>Nenhum dado encontrado. Há uma cópia neste aparelho de {new Date(readLocalBackup().at).toLocaleString("pt-BR")}.</span>
+            <button onClick={()=>setData(readLocalBackup().data)}
+              style={{background:"#000",color:"#fff",border:"none",borderRadius:99,padding:"7px 14px",
+                fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
+              Restaurar
+            </button>
+          </div>
+        )}
 
         {/* ── Barra superior translúcida (como a barra de navegação do iOS) ── */}
         <div style={{background:"rgba(0,0,0,0.72)",backdropFilter:"saturate(180%) blur(20px)",
