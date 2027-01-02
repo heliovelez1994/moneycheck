@@ -470,12 +470,14 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
   const [ld,setLd] = useState(entry.desc);
   const [lp,setLp] = useState(entry.planned||"");
+  const [la,setLa] = useState(entry.actual!=null?entry.actual:"");
 
-  // Editar muda só descrição e planejado. Ao salvar, o lançamento volta a ficar
-  // PENDENTE (actual:null) até ser confirmado no botão verde da linha.
+  // Editar permite mudar descrição, Planejado e Realizado.
+  // Realizado em branco = lançamento fica PENDENTE (confirma depois no botão verde).
   const save = () => {
     const plannedVal = parseFloat(lp)||0;
-    onUpdate(entry.id,{desc:ld,planned:plannedVal,actual:null});
+    const actualVal  = la!=="" && !isNaN(parseFloat(la)) ? parseFloat(la) : null;
+    onUpdate(entry.id,{desc:ld,planned:plannedVal,actual:actualVal});
     setEditing(false);
   };
 
@@ -483,6 +485,7 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
   const openEdit = () => {
     setLd(entry.desc);
     setLp(entry.planned||"");
+    setLa(entry.actual!=null ? entry.actual : "");
     setEditing(true);
   };
   // Total da fatura diferente do confirmado (ou ainda não confirmado) → mostra aviso
@@ -514,6 +517,9 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
           {/* Planejado */}
           <input type="number" inputMode="decimal" value={lp} onChange={e=>setLp(e.target.value)}
             style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Planejado"/>
+          {/* Realizado (em branco = pendente) */}
+          <input type="number" inputMode="decimal" value={la} onChange={e=>setLa(e.target.value)}
+            style={inp({flex:"1 1 90px",minWidth:80,maxWidth:150})} placeholder="Realizado"/>
           {/* Botões: confirmar / cancelar */}
           <div className="edit-btns" style={{display:"flex",gap:8,flexShrink:0}}>
             <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
@@ -589,8 +595,14 @@ function EntryRow({ entry, type, onUpdate, onDelete }) {
 // ─── Repetir lançamento (switch + modo + quantos meses) ───────────────────────
 // Usado no formulário de novo lançamento e no Cartão de Crédito.
 // Repete só dentro do ano aberto (até dezembro), como antes.
-function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, monthIdx, bg=C.surface }) {
-  const remainingMonths = 11 - monthIdx;
+// includeCurrent: conta o mês atual como 1ª parcela (usado no cartão)
+// amount: valor de cada parcela, para mostrar o total embaixo
+function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, monthIdx, bg=C.surface,
+                         includeCurrent=false, amount=0 }) {
+  const first = includeCurrent ? monthIdx : monthIdx+1;            // 1º mês que recebe o lançamento
+  const remainingMonths = 12 - first;                               // quantos meses cabem até dezembro
+  const nMeses = mode==="forever" ? remainingMonths : Math.min(count, remainingMonths);
+  const total  = amount>0 ? amount*nMeses : 0;                      // valor total da repetição
   const segBg = bg===C.surface ? C.card : C.surface;   // fundo do segmentado contrasta com o da caixa
   return (
     <div style={{background:bg,borderRadius:12,padding:"12px 14px"}}>
@@ -623,18 +635,27 @@ function RepeatControl({ repeat, setRepeat, mode, setMode, count, setCount, mont
 
           {mode==="months" && remainingMonths>0 && (
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              <label style={{fontSize:13,color:C.textDim}}>Quantos meses</label>
-              {/* Campo para digitar a quantidade de meses (1 até os meses restantes do ano) */}
+              <label style={{fontSize:13,color:C.textDim}}>
+                {includeCurrent ? "Quantas parcelas (contando este mês)" : "Quantos meses"}
+              </label>
+              {/* Campo para digitar a quantidade (1 até os meses restantes do ano) */}
               <MonthsInput count={count} setCount={setCount} max={remainingMonths} bg={segBg}/>
               <div style={{fontSize:13,color:C.textDim}}>
-                Será adicionado em: {MONTHS.slice(monthIdx+1,monthIdx+1+count).join(", ")||"—"}
+                Será adicionado em: {MONTHS.slice(first,first+count).join(", ")||"—"}
               </div>
             </div>
           )}
 
           {mode==="forever" && remainingMonths>0 && (
             <div style={{fontSize:13,color:C.textDim}}>
-              Será adicionado em todos os meses: {MONTHS.slice(monthIdx+1).join(", ")}
+              Será adicionado em todos os meses: {MONTHS.slice(first).join(", ")}
+            </div>
+          )}
+
+          {/* Valor total da repetição (ex.: 5 × R$ 100 = R$ 500) */}
+          {total>0 && remainingMonths>0 && (
+            <div className="num" style={{fontSize:12,color:C.textDim}}>
+              Total: <span style={{color:C.text,fontWeight:600}}>{fmt(total)}</span> ({nMeses} × {fmt(amount)})
             </div>
           )}
 
@@ -713,9 +734,17 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
   const [planInput,setPlanInput] = useState("");
   const [collapsed,setCollapsed] = useState(true);
 
-  // Gastos já agrupados por categoria (uma linha por tag)
-  const charges    = mergeCharges(monthData.ccCharges);
+  // Gastos individuais do mês (cada lançamento é guardado separado).
+  // Lançamentos antigos já somados por categoria aparecem como um item com "count".
+  const charges    = monthData.ccCharges||[];
   const totalCharges = charges.reduce((s,c)=>s+c.value,0);
+  const nGastos    = charges.reduce((s,c)=>s+(c.count||1),0);       // quantidade de lançamentos
+
+  // Lista: categoria aberta e gasto em edição
+  const [openCat,setOpenCat]   = useState(null);                    // categoria expandida (pontuais)
+  const [editId,setEditId]     = useState(null);                    // gasto sendo editado
+  const [editCat,setEditCat]   = useState("");
+  const [editVal,setEditVal]   = useState("");
 
   // planned do mês SEGUINTE (onde a fatura vai cair) — pode ser jan do ano seguinte
   const nextCCEntry    = nextMonthData?.despesas?.find(e=>e.desc==="Cartão de Crédito");
@@ -772,22 +801,33 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
     const v=parseFloat(newCharge);
     if(!v||v<=0) return;
     const cat = newCat.trim()||"Sem categoria";
-    const charge = {value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat};
-    // Meses que recebem o gasto: o atual e, se "Repetir" estiver ligado, os próximos (até dezembro)
-    const targets=[{y:year,m:monthIdx}];
+    const base = {value:v,date:new Date().toLocaleDateString("pt-BR"),category:cat};
+    // Meses que recebem o gasto. Com "Repetir", o mês atual conta como 1ª parcela
+    // (ex.: 5 parcelas em Jan = Jan, Fev, Mar, Abr, Mai), até dezembro.
+    let meses=[monthIdx];
     if(repeat){
-      const max = repeatMode==="forever" ? 11 : Math.min(monthIdx+repeatCount, 11);
-      for(let m=monthIdx+1; m<=max; m++) targets.push({y:year,m});
+      const n = repeatMode==="forever" ? 12-monthIdx : Math.max(1,Math.min(repeatCount, 12-monthIdx));
+      meses = Array.from({length:n},(_,i)=>monthIdx+i);
     }
-    // Em cada mês o gasto é somado na categoria (mesma tag = mesma linha) e
-    // o total da fatura do mês seguinte é atualizado
-    onAddCharge(targets, charge);
+    // Parcelado: cada mês recebe o gasto com o número da parcela (ex.: 2/5)
+    const sid = meses.length>1 ? uid() : null;
+    const targets = meses.map((m,i)=>({ y:year, m,
+      charge: sid ? {...base, series:{id:sid, n:i+1, of:meses.length}} : base }));
+    onAddCharge(targets);
     setNewCharge(""); setNewCat(""); setRepeat(false); setRepeatCount(3);
   };
 
+  // Excluir UM lançamento específico (só neste mês)
   const removeCharge = (cid) => {
-    const newCharges=charges.filter(c=>c.id!==cid);
-    syncDespesas(newCharges,null);
+    syncDespesas(charges.filter(c=>c.id!==cid),null);
+  };
+  // Editar UM lançamento específico (categoria e valor)
+  const startEdit = (c) => { setEditId(c.id); setEditCat(c.category||""); setEditVal(String(c.value)); };
+  const saveEdit  = () => {
+    const v=parseFloat(editVal);
+    if(!v||v<=0) return;
+    syncDespesas(charges.map(c=>c.id===editId ? {...c, value:v, category:editCat.trim()||"Sem categoria"} : c), null);
+    setEditId(null);
   };
 
   const savePlan = () => {
@@ -810,7 +850,7 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
         <IconTile name="card" color={C.blue}/>
         <div style={{minWidth:0}}>
           <div style={{fontSize:17,color:C.text,fontWeight:600}}>Cartão de Crédito</div>
-          <div style={{fontSize:13,color:C.textDim}}>{charges.length} gasto{charges.length!==1?"s":""} no mês</div>
+          <div style={{fontSize:13,color:C.textDim}}>{nGastos} gasto{nGastos!==1?"s":""} no mês</div>
         </div>
       </div>
 
@@ -912,44 +952,108 @@ function CreditCardWidget({ monthData, nextMonthData, nextLabel, onSyncCC, recen
       {/* Repetir o gasto no cartão dos próximos meses */}
       <div style={{marginBottom:14}}>
         <RepeatControl repeat={repeat} setRepeat={setRepeat} mode={repeatMode} setMode={setRepeatMode}
-          count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}/>
+          count={repeatCount} setCount={setRepeatCount} monthIdx={monthIdx}
+          includeCurrent amount={parseFloat(newCharge)||0}/>
       </div>
 
       {/* Botão "Ver gastos" (abre progresso + lista de gastos) */}
       <ToggleBtn open={!collapsed} onClick={()=>setCollapsed(c=>!c)} label="Ver gastos"/>
 
       {!collapsed && (<div style={{marginTop:16}}>
-        {/* Lista de gastos (agrupados por categoria), estilo lista do iOS */}
-        {charges.length>0&&(
-          <div>
-            <div style={{padding:"0 0 6px",display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 30px",
-              fontSize:13,color:C.textDim,gap:12}}>
-              <span>Categoria</span><span style={{textAlign:"right"}}>Valor</span><span/>
+        {/* Lista de gastos: pontuais (agrupados por categoria) e parcelados (com nº da parcela) */}
+        {charges.length>0&&(() => {
+          // Linha de um lançamento individual, com editar/excluir (ou modo edição)
+          const ItemRow = ({ c, label, indent }) => editId===c.id ? (
+            <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 96px auto auto",gap:8,alignItems:"center",
+              padding:"9px 0",paddingLeft:indent?14:0,borderTop:`1px solid ${C.border}`}}>
+              <input value={editCat} onChange={e=>setEditCat(e.target.value)} placeholder="Categoria"
+                style={inp({padding:"8px 10px",fontSize:15,minWidth:0})}/>
+              <input type="number" inputMode="decimal" value={editVal} onChange={e=>setEditVal(e.target.value)}
+                placeholder="Valor" style={inp({padding:"8px 10px",fontSize:15,minWidth:0})}/>
+              <RoundBtn icon="check" color={C.green} onClick={saveEdit} title="Salvar"/>
+              <RoundBtn icon="xmark" color={C.textDim} onClick={()=>setEditId(null)} title="Cancelar"/>
             </div>
-            {/* Linhas ordenadas do maior para o menor valor */}
-            {[...charges].sort((a,b)=>b.value-a.value).map(c=>(
-              <div key={c.id} className="row-hover"
-                style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 30px",alignItems:"center",gap:12,
-                padding:"11px 0",borderTop:`1px solid ${C.border}`}}>
-                <div style={{minWidth:0}}>
-                  {/* Nome da categoria sem corte: quebra linha se for longo */}
-                  <div style={{fontSize:16,color:C.text,wordBreak:"break-word"}}>{c.category||"Sem categoria"}</div>
-                  {/* Data do último lançamento e quantos foram somados nessa categoria */}
-                  <div style={{fontSize:12,color:C.textDim,marginTop:2}}>
-                    {c.count>1 ? `${c.count} lançamentos · últ. ${c.date}` : c.date}
-                  </div>
+          ) : (
+            <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto auto auto",alignItems:"center",gap:8,
+              padding:"9px 0",paddingLeft:indent?14:0,borderTop:`1px solid ${C.border}`}}>
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:indent?15:16,color:C.text,wordBreak:"break-word"}}>{label}</div>
+                <div style={{fontSize:12,color:C.textDim,marginTop:2}}>
+                  {c.date}{c.count>1 ? ` · ${c.count} lançamentos somados (antigos)` : ""}
                 </div>
-                <div className="num" style={{textAlign:"right",fontSize:16,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{fmt(c.value)}</div>
-                <RoundBtn icon="xmark" color={C.red} onClick={()=>removeCharge(c.id)} title="Excluir"/>
               </div>
-            ))}
-            <div style={{padding:"12px 0 0",borderTop:`1px solid ${C.border}`,
-              display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <span style={{fontSize:15,color:C.textDim}}>Total cartão</span>
-              <span className="num" style={{fontSize:17,fontWeight:700,color:C.text}}>{fmt(totalCharges)}</span>
+              <div className="num" style={{textAlign:"right",fontSize:indent?15:16,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{fmt(c.value)}</div>
+              <RoundBtn icon="pencil" color={C.blue} onClick={()=>startEdit(c)} title="Editar"/>
+              <RoundBtn icon="xmark" color={C.red} onClick={()=>removeCharge(c.id)} title="Excluir"/>
             </div>
-          </div>
-        )}
+          );
+
+          // Pontuais: agrupados por categoria (mesma categoria = um grupo)
+          const pontuais = charges.filter(c=>!c.series);
+          const grupos = {};
+          pontuais.forEach(c=>{
+            const k=normCat(c.category);
+            (grupos[k] ??= {key:k, nome:(c.category||"Sem categoria").trim(), itens:[], total:0, qtd:0});
+            grupos[k].itens.push(c); grupos[k].total+=c.value; grupos[k].qtd+=(c.count||1);
+          });
+          const listaGrupos = Object.values(grupos).sort((x,y)=>y.total-x.total);
+          const totalPontuais = pontuais.reduce((s,c)=>s+c.value,0);
+
+          // Parcelados: cada parcela aparece com o número (ex.: 2/5)
+          const parcelados = charges.filter(c=>c.series).sort((x,y)=>y.value-x.value);
+          const totalParcelados = parcelados.reduce((s,c)=>s+c.value,0);
+
+          const Titulo = ({txt,val}) => (
+            <div style={{display:"flex",justifyContent:"space-between",padding:"14px 0 6px",fontSize:13,color:C.textDim}}>
+              <span>{txt}</span><span className="num">{fmt(val)}</span>
+            </div>
+          );
+
+          return (
+            <div>
+              {listaGrupos.length>0 && (<>
+                <Titulo txt="Pontuais" val={totalPontuais}/>
+                {listaGrupos.map(g=>{
+                  const aberto = openCat===g.key;
+                  return (
+                    <div key={g.key}>
+                      {/* Linha da categoria: toque para abrir os lançamentos dela */}
+                      <div className="row-hover" onClick={()=>setOpenCat(aberto?null:g.key)}
+                        style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto 20px",alignItems:"center",gap:10,
+                          padding:"11px 0",borderTop:`1px solid ${C.border}`,cursor:"pointer"}}>
+                        <div style={{minWidth:0}}>
+                          <div style={{fontSize:16,color:C.text,wordBreak:"break-word"}}>{g.nome}</div>
+                          <div style={{fontSize:12,color:C.textDim,marginTop:2}}>
+                            {g.qtd} lançamento{g.qtd!==1?"s":""} · toque para {aberto?"fechar":"ver"}
+                          </div>
+                        </div>
+                        <div className="num" style={{textAlign:"right",fontSize:16,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{fmt(g.total)}</div>
+                        <Ico name={aberto?"up":"down"} size={16} color={C.textDim}/>
+                      </div>
+                      {/* Lançamentos individuais da categoria */}
+                      {aberto && [...g.itens].sort((x,y)=>parseBR(y.date)-parseBR(x.date)).map(c=>(
+                        <ItemRow key={c.id} c={c} label={c.category||"Sem categoria"} indent/>
+                      ))}
+                    </div>
+                  );
+                })}
+              </>)}
+
+              {parcelados.length>0 && (<>
+                <Titulo txt="Parcelados / recorrentes" val={totalParcelados}/>
+                {parcelados.map(c=>(
+                  <ItemRow key={c.id} c={c} label={`${c.category||"Sem categoria"} · ${c.series.n}/${c.series.of}`}/>
+                ))}
+              </>)}
+
+              <div style={{padding:"12px 0 0",borderTop:`1px solid ${C.border}`,
+                display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span style={{fontSize:15,color:C.textDim}}>Total cartão</span>
+                <span className="num" style={{fontSize:17,fontWeight:700,color:C.text}}>{fmt(totalCharges)}</span>
+              </div>
+            </div>
+          );
+        })()}
       </div>)}
     </div>
   );
@@ -1023,6 +1127,7 @@ function EmptyState({ text }) {
 function ReservaRow({ row, onUpdate, onDelete }) {
   const [editing,setEditing] = useState(false);
   const [lp,setLp] = useState("");
+  const [la,setLa] = useState("");
   const e = row.entries[0];                                          // lançamento do mês (se houver)
   const has     = row.entries.length>0;
   const mesAct  = row.entries.reduce((s,x)=>s+(x.actual!=null?x.actual:0),0);
@@ -1030,14 +1135,15 @@ function ReservaRow({ row, onUpdate, onDelete }) {
   const pendente = has && row.entries.every(x=>x.actual==null);    // só planejado
   const diff     = has && !pendente ? mesAct-mesPlan : 0;           // realizado vs planejado
 
-  // Editar muda só o planejado; ao salvar volta a ficar PENDENTE até confirmar (botão verde)
+  // Editar permite mudar Planejado e Realizado (Realizado em branco = pendente)
   const save = () => {
     const p = parseFloat(lp)||0;
-    onUpdate(e.id, {planned:p, actual:null});
+    const a = la!=="" && !isNaN(parseFloat(la)) ? parseFloat(la) : null;
+    onUpdate(e.id, {planned:p, actual:a});
     setEditing(false);
   };
 
-  // Modo edição: planejado do aporte deste mês
+  // Modo edição: planejado e realizado do aporte deste mês
   if (editing) return (
     <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",padding:"12px 16px",
       background:C.surface+"66",borderTop:`1px solid ${C.border}`}}>
@@ -1046,6 +1152,8 @@ function ReservaRow({ row, onUpdate, onDelete }) {
       </span>
       <input type="number" inputMode="decimal" value={lp} onChange={x=>setLp(x.target.value)}
         placeholder="Planejado" style={inp({flex:"1 1 90px",minWidth:80})}/>
+      <input type="number" inputMode="decimal" value={la} onChange={x=>setLa(x.target.value)}
+        placeholder="Realizado" style={inp({flex:"1 1 90px",minWidth:80})}/>
       <RoundBtn icon="check" color={C.green} onClick={save} title="Salvar"/>
       <RoundBtn icon="xmark" color={C.textDim} onClick={()=>setEditing(false)} title="Cancelar"/>
     </div>
@@ -1094,7 +1202,7 @@ function ReservaRow({ row, onUpdate, onDelete }) {
             )}
             {row.entries.length===1 && (
               <RoundBtn icon="pencil" color={C.blue} title="Editar"
-                onClick={()=>{setLp(e.planned??"");setEditing(true);}}/>
+                onClick={()=>{setLp(e.planned??"");setLa(e.actual??"");setEditing(true);}}/>
             )}
             <RoundBtn icon="xmark" color={C.red} title="Excluir" onClick={()=>onDelete(row.entries.map(x=>x.id))}/>
           </div>
@@ -1774,14 +1882,17 @@ export default function App() {
   // Em cada mês: soma na categoria (mergeCharges) e garante a linha "Cartão de Crédito";
   // no mês da fatura (mês seguinte, virando o ano em dez): só atualiza o total (ccTotal),
   // sem mexer no realizado — que continua sendo confirmado no lápis.
+  // targets: [{y, m, charge}] — cada mês recebe seu próprio lançamento (parcela com nº, se houver)
   const addCCCharge = useCallback((targets, charge)=>{
     setData(prev=>{
       let next={...prev};
       const getMd=(y,m)=>({...emptyMonth(),...(next[y]?.months?.[m]||{})});
       const setMd=(y,m,md)=>{ const base=next[y]||emptyYear(); next={...next,[y]:{...base,months:{...base.months,[m]:md}}}; };
-      targets.forEach(({y,m})=>{
+      targets.forEach((t)=>{
+        const {y,m}=t;
         const md=getMd(y,m);
-        const charges=mergeCharges([...(md.ccCharges||[]),{...charge,id:uid()}]);
+        // Guarda o lançamento individual (o agrupamento por categoria é só na tela)
+        const charges=[...(md.ccCharges||[]),{...(t.charge||charge),id:uid()}];
         const total=charges.reduce((s,c)=>s+c.value,0);
         const desp=[...(md.despesas||[])];
         if(!desp.some(e=>e.desc==="Cartão de Crédito"))
